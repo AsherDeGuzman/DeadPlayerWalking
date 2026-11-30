@@ -45,9 +45,11 @@ const EFFECT_PATHS: Dictionary = {
 	"ui": "res://assets/audio/ui_confirm.wav",
 	"echo": "res://assets/audio/echo.wav",
 	"skill_quick_draw": "res://assets/audio/skill_quick_draw.wav",
+	"skill_phantom_vault": "res://assets/audio/skill_phantom_vault.wav",
 	"skill_volley": "res://assets/audio/skill_volley.wav",
 	"skill_shadow_shot": "res://assets/audio/skill_shadow_shot.wav",
 	"skill_quick_slash": "res://assets/audio/skill_quick_slash.wav",
+	"skill_rending_dash": "res://assets/audio/skill_rending_dash.wav",
 	"skill_spinning_blade": "res://assets/audio/skill_spinning_blade.wav",
 	"skill_ground_impact": "res://assets/audio/skill_ground_impact.wav",
 	"skill_shadow_impact": "res://assets/audio/skill_shadow_impact.wav",
@@ -290,6 +292,10 @@ func _create_generated_wave(effect_name: String, loop: bool = false) -> AudioStr
 			start_frequency = 720.0
 			end_frequency = 260.0
 			duration = 0.16
+		"skill_phantom_vault":
+			start_frequency = 320.0
+			end_frequency = 940.0
+			duration = 0.28
 		"skill_volley":
 			start_frequency = 190.0
 			end_frequency = 680.0
@@ -302,6 +308,10 @@ func _create_generated_wave(effect_name: String, loop: bool = false) -> AudioStr
 			start_frequency = 540.0
 			end_frequency = 185.0
 			duration = 0.19
+		"skill_rending_dash":
+			start_frequency = 680.0
+			end_frequency = 140.0
+			duration = 0.30
 		"skill_spinning_blade":
 			start_frequency = 340.0
 			end_frequency = 720.0

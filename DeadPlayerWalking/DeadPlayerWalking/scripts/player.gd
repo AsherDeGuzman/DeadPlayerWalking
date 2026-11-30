@@ -25,12 +25,25 @@ const DODGE_COOLDOWN_DURATION := 3.0
 const MELEE_SKILL_AIM_RANGE := 720.0
 const SKILL_AIM_SNAP_RADIUS := 64.0
 const QUICK_SLASH_REACH_MULTIPLIER := 1.45
+const RENDING_DASH_SPEED := 920.0
+const RENDING_DASH_DURATION := 0.28
+const RENDING_DASH_RADIUS := 118.0
+const RENDING_DASH_INVULN := 0.24
+const PHANTOM_VAULT_SPEED := 860.0
+const PHANTOM_VAULT_DURATION := 0.26
+const PHANTOM_VAULT_INVULN := 0.26
 const SPINNING_BLADE_RADIUS := 220.0
 const SPINNING_BLADE_AIM_OFFSET := 44.0
 const SPINNING_BLADE_KNOCKBACK_SPEED := 260.0
 const PLAYER_MASTER_SHEET := preload("res://ASSETS/PLAYER ASSETS/MASTER LIST PLAYER SPRITES .png")
 const SKILL_ANIMATION_SHEET := preload("res://ASSETS/SKILL ASSETS/Skill Animations.png")
 const SKILL_ICON_SHEET := preload("res://ASSETS/SKILL ASSETS/SKILL ICONS.jpg")
+const RENDING_DASH_SHEET := preload("res://ASSETS/SKILL ASSETS/Sword Rending Dash/Rending Dash — Character Sheet.png")
+const RENDING_DASH_VFX_SHEET := preload("res://ASSETS/SKILL ASSETS/Sword Rending Dash/Rending Dash — VFX Sheet.png")
+const RENDING_DASH_ICON := preload("res://ASSETS/SKILL ASSETS/Sword Rending Dash/Rending Dash — Icon.png")
+const PHANTOM_VAULT_SHEET := preload("res://ASSETS/SKILL ASSETS/Crossbow Phantom Vault/Phantom Vault — Character Sheet.png")
+const PHANTOM_VAULT_VFX_SHEET := preload("res://ASSETS/SKILL ASSETS/Crossbow Phantom Vault/Phantom Vault — VFX Sheet.png")
+const PHANTOM_VAULT_ICON := preload("res://ASSETS/SKILL ASSETS/Crossbow Phantom Vault/Phantom Vault — Icon.png")
 const PLAYER_DIRECTIONS := [&"down", &"left", &"right", &"up"]
 const PLAYER_DIRECTIONAL_ANIMATIONS := {
 	&"idle": {
@@ -154,37 +167,39 @@ const PLAYER_ANIMATIONS := {
 }
 const SKILL_DEFINITIONS := {
 	&"dungeon_edge": [
-		{"id": &"quick_slash", "name": "QUICK SLASH", "cooldown": 1.4, "icon": Rect2(455, 920, 490, 470)},
+		{"id": &"rending_dash", "name": "RENDING DASH", "cooldown": 3.2, "icon_texture": RENDING_DASH_ICON},
 		{"id": &"spinning_blade", "name": "SPINNING BLADE", "cooldown": 7.0, "icon": Rect2(1150, 920, 490, 470)},
 		{"id": &"ground_impact", "name": "GROUND IMPACT", "cooldown": 10.0, "icon": Rect2(1840, 920, 490, 470)},
 	],
 	&"warden_crossbow": [
-		{"id": &"quick_draw", "name": "QUICK DRAW", "cooldown": 2.4, "icon": Rect2(455, 285, 490, 470)},
+		{"id": &"phantom_vault", "name": "PHANTOM VAULT", "cooldown": 3.4, "icon_texture": PHANTOM_VAULT_ICON},
 		{"id": &"volley", "name": "VOLLEY", "cooldown": 7.0, "icon": Rect2(1150, 285, 490, 470)},
 		{"id": &"shadow_shot", "name": "SHADOW SHOT", "cooldown": 12.0, "icon": Rect2(1840, 285, 490, 470)},
 	],
 }
+const SKILL_DEDICATED_SHEETS := {
+	&"rending_dash": RENDING_DASH_SHEET,
+	&"phantom_vault": PHANTOM_VAULT_SHEET,
+}
 const SKILL_ANIMATION_ROWS := {
-	&"quick_draw": 0,
 	&"volley": 1,
 	&"shadow_shot": 2,
-	&"quick_slash": 3,
 	&"spinning_blade": 4,
 	&"ground_impact": 5,
 }
 const SKILL_ANIMATION_SPEEDS := {
-	&"quick_draw": 18.0,
+	&"rending_dash": 19.0,
+	&"phantom_vault": 19.0,
 	&"volley": 14.0,
 	&"shadow_shot": 13.0,
-	&"quick_slash": 22.0,
 	&"spinning_blade": 18.0,
 	&"ground_impact": 13.0,
 }
 const SKILL_FRAME_DURATIONS := {
-	&"quick_draw": [0.75, 0.85, 0.90, 1.15, 1.45, 1.10, 0.95, 0.85],
+	&"rending_dash": [0.70, 0.85, 0.95, 1.05, 1.35, 1.00, 0.85, 0.75],
+	&"phantom_vault": [0.70, 0.85, 1.00, 1.25, 0.95, 0.95, 0.85, 0.75],
 	&"volley": [0.80, 0.90, 1.00, 1.20, 0.85, 1.30, 1.05, 0.90],
 	&"shadow_shot": [0.85, 1.05, 1.05, 0.85, 1.50, 1.05, 0.90, 0.75],
-	&"quick_slash": [0.75, 1.05, 0.85, 1.55, 1.25, 0.95, 0.85, 0.75],
 	&"spinning_blade": [0.85, 0.90, 0.85, 1.05, 1.55, 1.10, 0.90, 0.80],
 	&"ground_impact": [0.85, 0.95, 1.05, 0.80, 1.65, 1.15, 0.85, 0.70],
 }
@@ -239,6 +254,11 @@ var _healing_effect_tween: Tween
 var _active_skill_id: StringName = &""
 var _active_skill_aim_direction := Vector2.DOWN
 var _active_skill_effect_frames: Dictionary = {}
+var _skill_dash_time := 0.0
+var _skill_dash_duration := 0.0
+var _skill_dash_speed := 0.0
+var _skill_dash_direction := Vector2.ZERO
+var _skill_afterimage_timer := 0.0
 var _skill_slash_tween: Tween
 var _skill_spin_tween: Tween
 var _skill_impact_tween: Tween
@@ -253,6 +273,7 @@ var _pickup_tween: Tween
 @onready var _animated_sprite := $AnimatedSprite2D as AnimatedSprite2D
 @onready var _directional_sprite := $DirectionalSprite as AnimatedSprite2D
 @onready var _skill_sprite := $SkillAnimation as AnimatedSprite2D
+@onready var _skill_vfx_sprite := get_node_or_null("SkillVfx") as AnimatedSprite2D
 @onready var _weapon_pivot := $WeaponPivot as Node2D
 @onready var _sword_sprite := $WeaponPivot/SwordSprite as Sprite2D
 @onready var _crossbow_sprite := $WeaponPivot/CrossbowSprite as Sprite2D
@@ -279,6 +300,10 @@ func _ready() -> void:
 		_skill_sprite.sprite_frames = _build_skill_sprite_frames()
 		_skill_sprite.frame_changed.connect(_on_skill_frame_changed)
 		_skill_sprite.animation_finished.connect(_on_skill_animation_finished)
+	if _skill_vfx_sprite != null:
+		_skill_vfx_sprite.sprite_frames = _build_skill_vfx_frames()
+		_skill_vfx_sprite.visible = false
+		_skill_vfx_sprite.animation_finished.connect(func() -> void: _skill_vfx_sprite.visible = false)
 	_directional_sprite.play("idle_down")
 	_damage_effect = get_node_or_null("DamageFlash") as Sprite2D
 	if _damage_effect == null:
@@ -442,7 +467,7 @@ func activate_skill(skill_index: int) -> bool:
 
 	var definition: Dictionary = definitions[skill_index]
 	_active_skill_id = definition["id"]
-	if _active_skill_id in [&"quick_slash", &"spinning_blade"]:
+	if _active_skill_id in [&"rending_dash", &"phantom_vault", &"spinning_blade"]:
 		_active_skill_aim_direction = _get_skill_aim_direction(get_global_mouse_position())
 		_facing = _active_skill_aim_direction
 		_update_facing_direction()
@@ -451,12 +476,18 @@ func activate_skill(skill_index: int) -> bool:
 	_active_skill_effect_frames.clear()
 	cooldowns[skill_index] = float(definition["cooldown"])
 	_skill_cooldowns[weapon_id] = cooldowns
-	if weapon_id == &"warden_crossbow" and _active_skill_id in [&"quick_draw", &"shadow_shot"]:
+	if weapon_id == &"warden_crossbow" and _active_skill_id == &"shadow_shot":
 		var aim_target := _get_ranged_target(_current_weapon().projectile_range * 1.4)
 		if aim_target != null:
 			_facing = (aim_target.global_position - global_position).normalized()
 			_active_skill_aim_direction = _facing
 			_update_facing_direction()
+	if _active_skill_id == &"rending_dash":
+		_start_skill_dash(_active_skill_aim_direction, RENDING_DASH_SPEED, RENDING_DASH_DURATION, RENDING_DASH_INVULN)
+		_play_directional_skill_vfx("rending_dash", _active_skill_aim_direction, Vector2(0.86, 0.86))
+	elif _active_skill_id == &"phantom_vault":
+		_start_skill_dash(_active_skill_aim_direction, PHANTOM_VAULT_SPEED, PHANTOM_VAULT_DURATION, PHANTOM_VAULT_INVULN)
+		_play_directional_skill_vfx("phantom_vault", _active_skill_aim_direction, Vector2(0.86, 0.86))
 	_play_skill_animation(_active_skill_id)
 	var activation_sound := _get_skill_sound(_active_skill_id)
 	if not activation_sound.is_empty():
@@ -465,16 +496,44 @@ func activate_skill(skill_index: int) -> bool:
 	return true
 
 
+func _start_skill_dash(direction: Vector2, speed: float, duration: float, invuln_duration: float) -> void:
+	var dir := direction.normalized()
+	if dir.length_squared() < 0.01:
+		dir = _facing.normalized() if _facing.length_squared() > 0.01 else Vector2.DOWN
+	_skill_dash_direction = dir
+	_skill_dash_speed = speed
+	_skill_dash_duration = duration
+	_skill_dash_time = duration
+	_skill_afterimage_timer = 0.0
+	_invulnerability_time = maxf(_invulnerability_time, invuln_duration)
+
+
+func _play_directional_skill_vfx(anim_name: String, direction: Vector2, vfx_scale: Vector2) -> void:
+	if not is_instance_valid(_skill_vfx_sprite) or _skill_vfx_sprite.sprite_frames == null:
+		return
+	if not _skill_vfx_sprite.sprite_frames.has_animation(anim_name):
+		return
+	var dir := direction.normalized()
+	if dir.length_squared() < 0.01:
+		dir = Vector2.RIGHT
+	_skill_vfx_sprite.position = Vector2(0.0, -28.0) + dir * 24.0
+	_skill_vfx_sprite.rotation = dir.angle()
+	_skill_vfx_sprite.scale = vfx_scale
+	_skill_vfx_sprite.visible = true
+	_skill_vfx_sprite.frame = 0
+	_skill_vfx_sprite.play(anim_name)
+
+
 func _get_skill_sound(skill_id: StringName) -> String:
 	match skill_id:
-		&"quick_draw":
-			return "skill_quick_draw"
+		&"phantom_vault":
+			return "skill_phantom_vault"
 		&"volley":
 			return "skill_volley"
 		&"shadow_shot":
 			return "skill_shadow_shot"
-		&"quick_slash":
-			return "skill_quick_slash"
+		&"rending_dash":
+			return "skill_rending_dash"
 		&"spinning_blade":
 			return "skill_spinning_blade"
 		&"ground_impact":
@@ -520,27 +579,102 @@ func _on_skill_frame_changed() -> void:
 				_active_skill_effect_frames[frame_key] = true
 				_fire_volley_burst()
 		return
+	if _active_skill_id == &"rending_dash":
+		if frame in [2, 3, 4]:
+			var rend_key := "rending_dash_%d" % frame
+			if not _active_skill_effect_frames.has(rend_key):
+				_active_skill_effect_frames[rend_key] = true
+				_fire_rending_dash_tick(frame)
+		return
+	if _active_skill_id == &"phantom_vault":
+		if frame == 3 or frame == 4:
+			var vault_key := "phantom_vault_%d" % frame
+			if not _active_skill_effect_frames.has(vault_key):
+				_active_skill_effect_frames[vault_key] = true
+				_fire_phantom_vault_burst(frame)
+		return
 	var impact_frame := 4
-	match _active_skill_id:
-		&"quick_draw", &"shadow_shot", &"spinning_blade", &"ground_impact":
-			impact_frame = 4
-		&"quick_slash":
-			impact_frame = 3
 	if frame == impact_frame and not _active_skill_effect_frames.has(frame):
 		_active_skill_effect_frames[frame] = true
 		_fire_active_skill_effect()
 
 
+func _fire_rending_dash_tick(frame: int) -> void:
+	var is_finisher := frame == 4
+	var mult := 1.05 if is_finisher else (0.80 if frame == 3 else 0.75)
+	var radius := (RENDING_DASH_RADIUS + 14.0) if is_finisher else RENDING_DASH_RADIUS
+	var hit_center := global_position + _active_skill_aim_direction * 34.0
+	_damage_enemies_in_radius(
+		hit_center,
+		radius,
+		roundi(attack_damage * _sword_damage_multiplier * mult),
+		0.25 if is_finisher else 0.0,
+		140.0 if is_finisher else 45.0
+	)
+	_play_skill_slash_effect(_active_skill_aim_direction)
+	_play_skill_impact_punch(
+		_active_skill_aim_direction * (7.0 if is_finisher else 4.0),
+		Vector2(1.10, 0.92) if is_finisher else Vector2(1.06, 0.95),
+		0.14
+	)
+	if is_finisher:
+		_trigger_camera_shake(4.0, 0.14)
+	_audio_manager.play_sfx("melee_impact")
+
+
+func _fire_phantom_vault_burst(frame: int) -> void:
+	var aim_dir := _active_skill_aim_direction
+	var aim_target := _get_ranged_target(_current_weapon().projectile_range * 1.35)
+	if aim_target != null:
+		var to_target := aim_target.global_position - global_position
+		if to_target.length_squared() > 0.01:
+			aim_dir = to_target.normalized()
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool == null:
+		push_error("The projectile pool autoload is unavailable.")
+		return
+	if frame == 3:
+		# 3-bolt luminous emerald spectral fan mid-dash
+		var bolt_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.85))
+		for angle in [-0.14, 0.0, 0.14]:
+			var dir := aim_dir.rotated(angle)
+			var projectile := pool.spawn(
+				get_parent(),
+				dir,
+				bolt_dmg,
+				_current_weapon().projectile_speed * 1.25,
+				_current_weapon().projectile_range * 1.15,
+				"PhantomVaultBolt",
+				&"enemies"
+			)
+			if projectile != null:
+				projectile.global_position = global_position + dir * 28.0
+				if projectile.has_method("set_phantom_visuals"):
+					projectile.call("set_phantom_visuals")
+		_play_skill_impact_punch(-aim_dir * 4.5, Vector2(1.07, 0.94), 0.12)
+		_audio_manager.play_sfx("crossbow_fire")
+	elif frame == 4:
+		# Follow-up piercing phantom finisher bolt
+		var pierce_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 1.15))
+		var projectile := pool.spawn(
+			get_parent(),
+			aim_dir,
+			pierce_dmg,
+			_current_weapon().projectile_speed * 1.32,
+			_current_weapon().projectile_range * 1.25,
+			"PhantomVaultBolt",
+			&"enemies",
+			1
+		)
+		if projectile != null:
+			projectile.global_position = global_position + aim_dir * 30.0
+			if projectile.has_method("set_phantom_visuals"):
+				projectile.call("set_phantom_visuals")
+		_audio_manager.play_sfx("crossbow_fire")
+
+
 func _fire_active_skill_effect() -> void:
 	match _active_skill_id:
-		&"quick_draw":
-			_fire_skill_projectile(
-				roundi(attack_damage * _crossbow_damage_multiplier * 1.5),
-				_current_weapon().projectile_speed * 1.1,
-				_current_weapon().projectile_range,
-				"QuickDrawBolt"
-			)
-			_play_skill_impact_punch(Vector2(-4.0 if not _last_horizontal_flip else 4.0, 0.0), Vector2(1.06, 0.95), 0.12)
 		&"shadow_shot":
 			_fire_skill_projectile(
 				roundi(attack_damage * _crossbow_damage_multiplier * 3.0),
@@ -551,11 +685,6 @@ func _fire_active_skill_effect() -> void:
 			)
 			_play_skill_impact_punch(Vector2(-7.0 if not _last_horizontal_flip else 7.0, 0.0), Vector2(1.10, 0.92), 0.16)
 			_trigger_camera_shake(5.0, 0.16)
-		&"quick_slash":
-			_start_skill_melee(1.7, 0.22, 2.2, false)
-			_play_skill_slash_effect(_active_skill_aim_direction)
-			_play_skill_impact_punch(_active_skill_aim_direction * 6.0, Vector2(1.08, 0.94), 0.14)
-			_audio_manager.play_sfx("melee_impact")
 		&"spinning_blade":
 			var impact_center := global_position + _active_skill_aim_direction * SPINNING_BLADE_AIM_OFFSET
 			_damage_enemies_in_radius(
@@ -704,6 +833,8 @@ func _on_skill_animation_finished() -> void:
 func _cancel_skill_animation() -> void:
 	_active_skill_id = &""
 	_active_skill_effect_frames.clear()
+	_skill_dash_time = 0.0
+	_skill_afterimage_timer = 0.0
 	_stop_skill_motion_tween()
 	_stop_sword_skill_effects()
 	if is_instance_valid(_skill_sprite):
@@ -712,6 +843,9 @@ func _cancel_skill_animation() -> void:
 		_skill_sprite.scale = SKILL_SPRITE_BASE_SCALE
 		_skill_sprite.rotation = 0.0
 		_skill_sprite.visible = false
+	if is_instance_valid(_skill_vfx_sprite):
+		_skill_vfx_sprite.stop()
+		_skill_vfx_sprite.visible = false
 	if is_instance_valid(_animated_sprite):
 		_animated_sprite.visible = true
 	if is_instance_valid(_directional_sprite):
@@ -1486,6 +1620,20 @@ func _physics_process(delta: float) -> void:
 	if _dodge_time > 0.0:
 		_dodge_time = maxf(0.0, _dodge_time - delta)
 		velocity = _dodge_direction * movement_speed * 3.2
+	elif _skill_dash_time > 0.0:
+		_skill_dash_time = maxf(0.0, _skill_dash_time - delta)
+		var dash_progress := 1.0 - _skill_dash_time / maxf(_skill_dash_duration, 0.01)
+		var speed_curve := lerpf(1.24, 0.36, dash_progress * dash_progress)
+		velocity = _skill_dash_direction * _skill_dash_speed * speed_curve
+		_skill_afterimage_timer -= delta
+		if _skill_afterimage_timer <= 0.0:
+			_skill_afterimage_timer = 0.045
+			var ghost_tint := (
+				Color(0.38, 0.96, 0.84, 0.52)
+				if _active_skill_id == &"phantom_vault"
+				else Color(1.0, 0.24, 0.42, 0.54)
+			)
+			_spawn_skill_afterimage(ghost_tint)
 	elif not _active_skill_id.is_empty():
 		var skill_move_factor := 0.45 if _active_skill_id == &"spinning_blade" else 0.18
 		velocity = movement * movement_speed * skill_move_factor
@@ -1554,9 +1702,47 @@ func _play_directional_animation(animation: StringName) -> void:
 		_directional_sprite.play(directional_animation)
 
 
+func _spawn_skill_afterimage(tint: Color) -> void:
+	if not is_instance_valid(_skill_sprite) or not _skill_sprite.visible or get_parent() == null:
+		return
+	var current_tex := _skill_sprite.sprite_frames.get_frame_texture(_skill_sprite.animation, _skill_sprite.frame)
+	if current_tex == null:
+		return
+	var ghost := Sprite2D.new()
+	ghost.texture = current_tex
+	ghost.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	ghost.global_position = _skill_sprite.global_position
+	ghost.scale = _skill_sprite.scale
+	ghost.flip_h = _skill_sprite.flip_h
+	ghost.modulate = tint
+	ghost.z_index = 1
+	get_parent().add_child(ghost)
+	var tween := ghost.create_tween()
+	tween.tween_property(ghost, "modulate:a", 0.0, 0.22).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	tween.tween_callback(ghost.queue_free)
+
+
 func _build_skill_sprite_frames() -> SpriteFrames:
 	var sprite_frames := SpriteFrames.new()
 	sprite_frames.remove_animation("default")
+	for skill_id in SKILL_DEDICATED_SHEETS:
+		var sheet := SKILL_DEDICATED_SHEETS[skill_id] as Texture2D
+		var animation_name := StringName("skill_%s" % skill_id)
+		var frame_durations: Array = SKILL_FRAME_DURATIONS.get(skill_id, [])
+		sprite_frames.add_animation(animation_name)
+		sprite_frames.set_animation_speed(animation_name, float(SKILL_ANIMATION_SPEEDS[skill_id]))
+		sprite_frames.set_animation_loop(animation_name, false)
+		for frame_index in range(8):
+			var frame := AtlasTexture.new()
+			frame.atlas = sheet
+			frame.region = Rect2(
+				float(frame_index) * SKILL_FRAME_WIDTH,
+				0.0,
+				SKILL_FRAME_WIDTH,
+				SKILL_FRAME_HEIGHT
+			)
+			var duration := float(frame_durations[frame_index]) if frame_index < frame_durations.size() else 1.0
+			sprite_frames.add_frame(animation_name, frame, duration)
 	for skill_id in SKILL_ANIMATION_ROWS:
 		var row := int(SKILL_ANIMATION_ROWS[skill_id])
 		var animation_name := StringName("skill_%s" % skill_id)
@@ -1576,6 +1762,28 @@ func _build_skill_sprite_frames() -> SpriteFrames:
 			var duration := float(frame_durations[frame_index]) if frame_index < frame_durations.size() else 1.0
 			sprite_frames.add_frame(animation_name, frame, duration)
 	return sprite_frames
+
+
+func _build_skill_vfx_frames() -> SpriteFrames:
+	var vfx_frames := SpriteFrames.new()
+	if vfx_frames.has_animation("default"):
+		vfx_frames.remove_animation("default")
+	var vfx_specs := [
+		{"name": "rending_dash", "sheet": RENDING_DASH_VFX_SHEET, "fps": 22.0},
+		{"name": "phantom_vault", "sheet": PHANTOM_VAULT_VFX_SHEET, "fps": 22.0},
+	]
+	for spec in vfx_specs:
+		var anim_name := str(spec["name"])
+		var sheet := spec["sheet"] as Texture2D
+		vfx_frames.add_animation(anim_name)
+		vfx_frames.set_animation_speed(anim_name, float(spec["fps"]))
+		vfx_frames.set_animation_loop(anim_name, false)
+		for i in range(8):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = sheet
+			atlas.region = Rect2(float(i) * 320.0, 0.0, 320.0, 240.0)
+			vfx_frames.add_frame(anim_name, atlas)
+	return vfx_frames
 
 
 func get_skill_cooldowns(weapon_id: StringName = &"") -> Array[float]:

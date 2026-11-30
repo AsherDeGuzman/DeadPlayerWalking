@@ -89,6 +89,12 @@ texture_filter = 1
 position = Vector2(0, -43)
 scale = Vector2(0.305, 0.305)
 
+[node name="SkillVfx" type="AnimatedSprite2D" parent="."]
+visible = false
+z_index = 4
+texture_filter = 1
+position = Vector2(0, -28)
+
 [node name="WeaponPivot" type="Node2D" parent="." unique_id=652049894]
 
 [node name="CrossbowSprite" type="Sprite2D" parent="WeaponPivot" unique_id=188885938]

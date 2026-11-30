@@ -56,8 +56,8 @@ var _skill_cooldowns_by_weapon: Dictionary = {
 	&"warden_crossbow": [0.0, 0.0, 0.0],
 }
 var _skill_max_cooldowns_by_weapon: Dictionary = {
-	&"dungeon_edge": [1.4, 7.0, 10.0],
-	&"warden_crossbow": [2.4, 7.0, 12.0],
+	&"dungeon_edge": [3.2, 7.0, 10.0],
+	&"warden_crossbow": [3.4, 7.0, 12.0],
 }
 var _touch_controls: TouchControls
 var _screen: Control
@@ -873,10 +873,13 @@ func _update_skill_slots() -> void:
 		if skill_index >= definitions.size():
 			continue
 		var definition: Dictionary = definitions[skill_index]
-		var icon_texture := AtlasTexture.new()
-		icon_texture.atlas = SKILL_ICON_ATLAS
-		icon_texture.region = definition["icon"]
-		_skill_icons[skill_index].texture = icon_texture
+		if definition.has("icon_texture") and definition["icon_texture"] is Texture2D:
+			_skill_icons[skill_index].texture = definition["icon_texture"] as Texture2D
+		else:
+			var icon_texture := AtlasTexture.new()
+			icon_texture.atlas = SKILL_ICON_ATLAS
+			icon_texture.region = definition["icon"]
+			_skill_icons[skill_index].texture = icon_texture
 		var slot := _skill_slots[skill_index]
 		var skill_name := str(definition["name"])
 		slot.tooltip_text = "%s (Key %d)" % [skill_name, skill_index + 1]

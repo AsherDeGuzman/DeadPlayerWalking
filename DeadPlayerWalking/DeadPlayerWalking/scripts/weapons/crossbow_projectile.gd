@@ -2,6 +2,7 @@ extends Area2D
 class_name CrossbowProjectile
 
 const IMPACT_DURATION := 0.2
+const BOSS_RIFT_BOLT_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Boss Skills/Boss Rift Bolt VFX Sheet.png")
 
 var direction := Vector2.RIGHT
 var damage := 1
@@ -17,7 +18,13 @@ var _glow_base_scale := Vector2.ONE
 var _pierce_remaining := 0
 var _hit_target_ids: Dictionary = {}
 var _shadow_visuals := false
+var _phantom_visuals := false
+var _boss_rift_visuals := false
+var _boss_rift_sprite: AnimatedSprite2D
 var _shadow_trail_gradient: Gradient
+var _phantom_trail_gradient: Gradient
+var _boss_rift_trail_gradient: Gradient
+static var _boss_rift_frames: SpriteFrames
 static var _trail_gradients: Dictionary = {}
 
 @onready var _projectile_sprite := $ProjectileSprite as Sprite2D
@@ -79,6 +86,10 @@ func reinitialize(
 	_distance_travelled = 0.0
 	_flight_time = 0.0
 	_shadow_visuals = false
+	_phantom_visuals = false
+	_boss_rift_visuals = false
+	if is_instance_valid(_boss_rift_sprite):
+		_boss_rift_sprite.visible = false
 	_trail_positions.clear()
 	_projectile_sprite.visible = true
 	_glow_sprite.visible = true
@@ -120,6 +131,52 @@ func set_shadow_visuals() -> void:
 		_shadow_trail_gradient.set_color(0, Color(0.96, 0.04, 0.17, 0.08))
 		_shadow_trail_gradient.set_color(1, Color("f52c55"))
 	_trail.gradient = _shadow_trail_gradient
+
+
+func set_phantom_visuals() -> void:
+	_phantom_visuals = true
+	_projectile_sprite.modulate = Color("b6ffec")
+	_glow_sprite.modulate = Color("4ef5c8")
+	_trail.default_color = Color("6cf2ce")
+	if _phantom_trail_gradient == null:
+		_phantom_trail_gradient = Gradient.new()
+		_phantom_trail_gradient.set_color(0, Color(0.24, 0.92, 0.78, 0.06))
+		_phantom_trail_gradient.set_color(1, Color("72f6d4"))
+	_trail.gradient = _phantom_trail_gradient
+
+
+func set_boss_rift_visuals() -> void:
+	_boss_rift_visuals = true
+	_projectile_sprite.visible = false
+	_glow_sprite.modulate = Color("ff2854")
+	_trail.default_color = Color("ff3b66")
+	if _boss_rift_trail_gradient == null:
+		_boss_rift_trail_gradient = Gradient.new()
+		_boss_rift_trail_gradient.set_color(0, Color(0.75, 0.06, 0.24, 0.08))
+		_boss_rift_trail_gradient.set_color(1, Color("ff4c74"))
+	_trail.gradient = _boss_rift_trail_gradient
+	if _boss_rift_frames == null:
+		_boss_rift_frames = SpriteFrames.new()
+		if _boss_rift_frames.has_animation("default"):
+			_boss_rift_frames.remove_animation("default")
+		_boss_rift_frames.add_animation("fly")
+		_boss_rift_frames.set_animation_speed("fly", 18.0)
+		_boss_rift_frames.set_animation_loop("fly", true)
+		for i in range(8):
+			var atlas := AtlasTexture.new()
+			atlas.atlas = BOSS_RIFT_BOLT_SHEET
+			atlas.region = Rect2(float(i) * 128.0, 0.0, 128.0, 128.0)
+			_boss_rift_frames.add_frame("fly", atlas)
+	if _boss_rift_sprite == null:
+		_boss_rift_sprite = AnimatedSprite2D.new()
+		_boss_rift_sprite.name = "BossRiftBoltVfx"
+		_boss_rift_sprite.sprite_frames = _boss_rift_frames
+		_boss_rift_sprite.scale = Vector2.ONE * 0.42
+		_boss_rift_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		add_child(_boss_rift_sprite)
+	_boss_rift_sprite.visible = true
+	_boss_rift_sprite.rotation = direction.angle()
+	_boss_rift_sprite.play("fly")
 
 
 func _physics_process(delta: float) -> void:
@@ -168,12 +225,18 @@ func _on_body_entered(body: Node2D) -> void:
 	set_deferred("monitoring", false)
 	_projectile_sprite.visible = false
 	_glow_sprite.visible = false
+	if is_instance_valid(_boss_rift_sprite):
+		_boss_rift_sprite.visible = false
 	_trail.visible = false
 	_impact_sprite.visible = true
 	_impact_sprite.scale = Vector2.ONE * 0.035
 	_impact_sprite.modulate = (
-		Color("ffb0bd")
+		Color("ff5c7c")
+		if _boss_rift_visuals
+		else Color("ffb0bd")
 		if target_group == &"player"
+		else Color("72f8d6")
+		if _phantom_visuals
 		else Color("ff3b64")
 		if _shadow_visuals
 		else Color("c7f7ff")

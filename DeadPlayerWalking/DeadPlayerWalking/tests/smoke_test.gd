@@ -832,12 +832,12 @@ func _run_tests() -> void:
 	_expect(
 		skill_bar != null
 		and first_skill_icon != null
-		and first_skill_icon.texture is AtlasTexture
-		and (first_skill_icon.texture as AtlasTexture).atlas.resource_path.contains("SKILL ICONS")
-		and skill_animation.sprite_frames.get_frame_count("skill_quick_slash") == 8
+		and first_skill_icon.texture != null
+		and first_skill_icon.texture.resource_path.contains("Rending Dash — Icon.png")
+		and skill_animation.sprite_frames.get_frame_count("skill_rending_dash") == 8
 		and skill_animation.sprite_frames.get_frame_count("skill_spinning_blade") == 8
 		and skill_animation.sprite_frames.get_frame_count("skill_ground_impact") == 8,
-		"The sword skill bar should show supplied icons and all three eight-frame skill animations."
+		"The sword skill bar should show Rending Dash and all three eight-frame skill animations."
 	)
 	var skill_test_position := player.global_position
 	var skill_test_target := stage.get_current_room().get_node_or_null("Enemies/Enemy01") as FacilityEnemy
@@ -878,20 +878,21 @@ func _run_tests() -> void:
 			var skill_id: StringName = skill_definitions[skill_index]["id"]
 			var animation_name := StringName("skill_%s" % skill_id)
 			var skill_speed := float(RunnerController.SKILL_ANIMATION_SPEEDS[skill_id])
-			var effect_frame := 3 if skill_id == &"quick_slash" else 4
+			var effect_frame := 4
 			if skill_id == &"volley":
 				effect_frame = 5
-			if skill_id in [&"quick_slash", &"spinning_blade"] and skill_test_target != null:
+			if skill_id in [&"rending_dash", &"phantom_vault", &"spinning_blade"] and skill_test_target != null:
 				skill_test_target.global_position = player.global_position + Vector2(0.0, 52.0)
 				player.set_locked_target(skill_test_target)
 			if skill_id == &"ground_impact" and skill_test_target != null:
 				skill_test_target.global_position = player.global_position + Vector2(60.0, 0.0)
 				player.set_locked_target(skill_test_target)
+			var position_before_skill := player.global_position
 			_expect(player.activate_skill(skill_index), "Skill %s should activate when its weapon is equipped." % skill_id)
-			if skill_id in [&"quick_slash", &"spinning_blade"] and skill_test_target != null:
+			if skill_id in [&"rending_dash", &"phantom_vault", &"spinning_blade"] and skill_test_target != null:
 				_expect(
 					player._active_skill_aim_direction.dot(
-						(skill_test_target.global_position - player.global_position).normalized()
+						(skill_test_target.global_position - position_before_skill).normalized()
 					) > 0.999,
 					"Skill %s should prioritize the locked enemy when aiming." % skill_id
 				)
@@ -924,25 +925,40 @@ func _run_tests() -> void:
 				player._active_skill_effect_frames.has("volley_3")
 				and player._active_skill_effect_frames.has("volley_5")
 				if skill_id == &"volley"
+				else player._active_skill_effect_frames.has("rending_dash_2")
+				and player._active_skill_effect_frames.has("rending_dash_4")
+				if skill_id == &"rending_dash"
+				else player._active_skill_effect_frames.has("phantom_vault_3")
+				and player._active_skill_effect_frames.has("phantom_vault_4")
+				if skill_id == &"phantom_vault"
 				else player._active_skill_effect_frames.has(effect_frame)
 			)
 			_expect(impact_was_processed, "Skill %s should trigger its effect on the specified animation frame." % skill_id)
-			if skill_id == &"quick_slash" and skill_test_target != null:
+			if skill_id == &"rending_dash" and skill_test_target != null:
 				await physics_frame
 				_expect(
 					skill_test_target.health < skill_target_health
-					and player._melee_shape.radius > 12.0
-					and player._melee_shape.height > player._current_weapon().hitbox_length
-					and player._melee_hitbox.position.length()
-					> player._current_weapon().hitbox_offset
-					and skill_slash_effect.visible,
-					"Quick Slash should use its enlarged aimed hitbox and show the expanded slash VFX."
+					and player.global_position.distance_to(position_before_skill) > 40.0,
+					"Rending Dash should dash toward its aimed target and mutilate enemies along the path."
 				)
+				player.global_position = position_before_skill
 				skill_test_target.health = skill_target_health
 				skill_test_target._hit_flash = 0.0
 				skill_test_target.call("_update_health_bar")
 				player.set_locked_target(null)
 				skill_test_target.global_position = skill_target_position
+			if skill_id == &"phantom_vault":
+				_expect(
+					player.global_position.distance_to(position_before_skill) > 40.0,
+					"Phantom Vault should dash agilely while unleashing spectral bolts."
+				)
+				player.global_position = position_before_skill
+				if skill_test_target != null:
+					skill_test_target.health = skill_target_health
+					skill_test_target._hit_flash = 0.0
+					skill_test_target.call("_update_health_bar")
+					player.set_locked_target(null)
+					skill_test_target.global_position = skill_target_position
 			if skill_id == &"spinning_blade" and skill_test_target != null:
 				var spin_center := (
 					player.global_position
@@ -1327,11 +1343,12 @@ func _run_tests() -> void:
 	_expect(touch_controls._attack_label == "BOLT", "The touch attack button should show the equipped weapon.")
 	_expect(_contains_label(stage, "WARDEN CROSSBOW"), "The HUD should show the selected weapon.")
 	_expect(
-		(first_skill_icon.texture as AtlasTexture).region == Rect2(455, 285, 490, 470)
-		and skill_animation.sprite_frames.get_frame_count("skill_quick_draw") == 8
+		first_skill_icon.texture != null
+		and first_skill_icon.texture.resource_path.contains("Phantom Vault — Icon.png")
+		and skill_animation.sprite_frames.get_frame_count("skill_phantom_vault") == 8
 		and skill_animation.sprite_frames.get_frame_count("skill_volley") == 8
 		and skill_animation.sprite_frames.get_frame_count("skill_shadow_shot") == 8,
-		"Switching weapons should select the supplied crossbow icons and all three matching skill animations."
+		"Switching weapons should select Phantom Vault and all three matching eight-frame crossbow skill animations."
 	)
 
 	player.global_position = room.to_global(first_enemy.position + Vector2(0, -150))
@@ -1909,11 +1926,17 @@ func _run_tests() -> void:
 						boss_animation.sprite_frames.get_animation_speed("idle") > 0.0,
 						"Boss animation playback speed should be configurable."
 					)
-					var expected_animation_sheet := "Asset 26"
 					var boss_idle_frame := boss_animation.sprite_frames.get_frame_texture("idle", 0) as AtlasTexture
 					_expect(
-						boss_idle_frame != null and boss_idle_frame.atlas.resource_path.contains(expected_animation_sheet),
-						"Each boss should use its matching supplied animation sheet."
+						boss_idle_frame != null
+						and boss_idle_frame.atlas.resource_path.contains("Hollow Warden — Idle Sheet.png")
+						and boss_animation.sprite_frames.has_animation("rift_volley")
+						and boss_animation.sprite_frames.has_animation("sigil_burst")
+						and boss_animation.sprite_frames.has_animation("sanguine_sweep")
+						and boss_animation.sprite_frames.has_animation("abyssal_charge")
+						and boss_animation.sprite_frames.has_animation("hurt")
+						and boss_animation.sprite_frames.has_animation("death"),
+						"The final boss should load its complete frame-by-frame Hollow Warden animation pack."
 					)
 				if boss != null and floor_index == 9:
 					_expect(boss.boss_id == &"hollow_warden", "Floor ten should spawn the final boss.")

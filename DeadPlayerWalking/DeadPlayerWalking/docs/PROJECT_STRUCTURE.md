@@ -5,6 +5,7 @@ The project keeps the existing scene and script layout because its reusable acto
 ```text
 ASSETS/
 |-- BOSS ASSETS/
+|   `-- Hollow Warden/
 |-- DUNGEON ENVIRONMENT ASSETS/
 |-- FLOOR CUTSCENE ASSETS/
 |-- FLOOR MAP ASSETS/
@@ -14,10 +15,13 @@ ASSETS/
 |-- PICKUPS AND GAMEPLAY ASSETS/
 |-- PLAYER ASSETS/
 |-- SKILL ASSETS/
+|   |-- Crossbow Phantom Vault/
+|   `-- Sword Rending Dash/
 |-- UI ASSETS/
 |   |-- HUD/
 |   `-- Menus/
 |-- VISUAL EFFECTS ASSETS/
+|   `-- Boss Skills/
 `-- WEAPON ASSETS/
 scenes/
 |-- actors/
@@ -47,7 +51,8 @@ tests/
 - `scenes/dungeon/room.tscn` exposes six ordinary-enemy slots, a boss slot, three PreviousSelf slots, and three grave slots in the saved Scene Dock tree. Room logic configures these placeholders rather than dynamically creating echo/grave nodes.
 - `scenes/actors/player.tscn` authors the crossbow reload progress bar shown beside the player; mob archer scenes do not contain this indicator.
 - `scenes/actors/previous_self.tscn` keeps the supplied PreviousSelf character artwork, which is enlarged and animated by its movement script.
-- `BasicEnemy` and `DungeonBoss` scenes use supplied sprite sheets for animated combat states; previous selves retain their corrupted-player portrait.
+- `BasicEnemy` and `DungeonBoss` scenes use supplied sprite sheets for animated combat states; `DungeonBoss` on Floor 10 (`THE HOLLOW WARDEN`) loads its full frame-by-frame animation pack from `ASSETS/BOSS ASSETS/Hollow Warden/` (`Idle`, `Walk`, `RiftVolley`, `SigilBurst`, `SanguineSweep`, `AbyssalCharge`, `Hurt`, `Death`) and pairs every boss skill, aura, projectile bolt, and Phase 2 Enrage with 8-frame animated VFX from `ASSETS/VISUAL EFFECTS ASSETS/Boss Skills/`.
+- `RunnerController` (`scripts/player.gd`) replaces Skill 1 on both weapons with aimed dash skills backed by dedicated 8-frame character animations, directional 8-frame VFX overlays, and custom gothic skill icons: Sword Skill 1 `RENDING DASH` (`ASSETS/SKILL ASSETS/Sword Rending Dash/`) mutilates enemies in rapid multi-hit slashes while dashing toward the aimed direction, and Crossbow Skill 1 `PHANTOM VAULT` (`ASSETS/SKILL ASSETS/Crossbow Phantom Vault/`) performs an agile emerald spectral vault-dash while firing a 3-bolt fan and piercing finisher bolt mid-dash.
 - `RunManager` persists each death's floor, room, and room-local position so a later run places that PreviousSelf at its grave site instead of a fixed floor.
 - `resources/enemies/` configures the deterministic skeleton, aggressive-creature, and ranged-archer archetypes and their combat tuning.
 - `scenes/projectiles/` contains the independent crossbow projectile scene.
