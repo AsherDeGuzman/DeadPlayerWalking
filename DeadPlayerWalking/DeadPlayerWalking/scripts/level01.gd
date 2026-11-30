@@ -6,6 +6,7 @@ signal level_finished(completed: bool, record: Dictionary)
 signal pause_requested
 signal floor_cleared(floor_number: int)
 signal potion_collected(stack_count: int)
+signal scrap_collected(amount: int)
 
 @export var player_scene: PackedScene
 @export var enemy_scene: PackedScene
@@ -98,6 +99,8 @@ func _ready() -> void:
 		_touch_controls.interact_pressed.connect(_try_interact)
 		_touch_controls.target_tapped.connect(_on_target_tapped)
 		_hud.pause_pressed.connect(func() -> void: pause_requested.emit())
+		if _hud.has_signal("skill_pressed"):
+			_hud.skill_pressed.connect(_player.activate_skill)
 
 
 func begin_run(
@@ -208,6 +211,7 @@ func _load_current_room() -> void:
 	_current_room.room_cleared.connect(_on_room_cleared)
 	_current_room.exit_entered.connect(_on_room_exit_entered)
 	_current_room.potion_collected.connect(_on_potion_collected)
+	_current_room.scrap_collected.connect(_on_scrap_collected)
 	_current_room.boss_encounter_started.connect(_on_boss_encounter_started)
 	_current_room.boss_health_changed.connect(_hud.set_boss_health)
 	_current_room.boss_defeated.connect(_on_boss_defeated)
@@ -359,6 +363,8 @@ func _update_hud_location(floor_definition: FloorDefinition) -> void:
 
 
 func _try_interact() -> void:
+	if _current_room != null and _current_room.try_open_nearby_chest(_player):
+		return
 	if _current_room != null and _current_room.is_exit_unlocked() and _current_room.is_player_at_exit(_player):
 		_on_room_exit_entered()
 		return
@@ -380,6 +386,10 @@ func _on_player_health_changed(current: int) -> void:
 func _on_potion_collected(stack_count: int) -> void:
 	potion_collected.emit(stack_count)
 	_hud.call("show_zone_message", "POTION ACQUIRED  /  USE ×%d" % stack_count)
+
+
+func _on_scrap_collected(amount: int) -> void:
+	scrap_collected.emit(amount)
 
 
 func _on_player_died() -> void:

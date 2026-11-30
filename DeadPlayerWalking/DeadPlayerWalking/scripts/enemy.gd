@@ -8,7 +8,7 @@ signal defeated(enemy_type: String)
 
 const FALLBACK_HP := 100
 const FALLBACK_DAMAGE := 10
-const FALLBACK_SPEED := 155.0
+const FALLBACK_SPEED := 200.0
 const SKELETON_ANIMATION_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Asset 18 — Skeleton animation sheet.png")
 const CREATURE_ANIMATION_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Asset 20 — Dungeon creature animation sheet.png")
 const ARCHER_ANIMATION_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Asset 22 — Dungeon archer animation sheet.png")
@@ -144,10 +144,10 @@ const ENEMY_ANIMATION_PROFILES := {
 }
 const ECHO_RANGED_RANGE := 420.0
 const ECHO_RANGED_PREFERRED_DISTANCE := 190.0
-const ECHO_HEALTH_MULTIPLIER := 1.5
-const ECHO_DAMAGE_MULTIPLIER := 1.5
-const ECHO_SPEED_MULTIPLIER := 1.15
-const MELEE_PLAYER_SPEED_FACTOR := 1.05
+const FLOOR_HEALTH_STEP := 0.15
+const FLOOR_DAMAGE_STEP := 0.15
+const FLOOR_SPEED_STEP := 6.0
+const MELEE_MOBILITY_MULTIPLIER := 1.4
 const KNOCKBACK_DECELERATION := 1400.0
 const PREVIOUS_SELF_RENDER_HEIGHT := 140.0
 
@@ -155,7 +155,6 @@ static var _animation_frames: Dictionary = {}
 static var _death_effect_frames: SpriteFrames
 
 var target: RunnerController
-var mob_stat_multiplier := 1.0
 var _audio_manager: GameAudioManager
 var _animation_sprite: AnimatedSprite2D
 var max_health: int = 42
@@ -200,10 +199,9 @@ func _ready() -> void:
 func configure_player(
 	player: RunnerController,
 	record: Dictionary = {},
-	room_entry_count: int = 0
+	_room_entry_count: int = 0
 ) -> void:
 	target = player
-	mob_stat_multiplier = maxf(1.0, player.mob_stat_multiplier) if player != null else 1.0
 	if not is_previous_self:
 		max_health = archetype.maximum_health
 		health = max_health
@@ -217,49 +215,20 @@ func configure_player(
 		queue_redraw()
 		return
 
-	var room_bonus := _get_room_player_stat_bonus(room_entry_count)
 	echo_label = str(record.get("label", "PREVIOUS SELF"))
 	var raw_weapons: Variant = record.get("weapon_archetypes", [])
 	_has_crossbow = typeof(raw_weapons) == TYPE_ARRAY and "warden_crossbow" in raw_weapons
 	if record.is_empty():
 		push_warning("Previous-self data was missing; safe default snapshot stats will be used.")
-		max_health = roundi(
-			(float(FALLBACK_HP) * ECHO_HEALTH_MULTIPLIER + room_bonus.x) * mob_stat_multiplier
-		)
+		max_health = FALLBACK_HP
 		health = max_health
-		attack_damage = roundi(
-			(float(FALLBACK_DAMAGE) * ECHO_DAMAGE_MULTIPLIER + room_bonus.y) * mob_stat_multiplier
-		)
-		movement_speed = minf(
-			(FALLBACK_SPEED * ECHO_SPEED_MULTIPLIER + room_bonus.z) * mob_stat_multiplier,
-			600.0
-		)
+		attack_damage = FALLBACK_DAMAGE
+		movement_speed = FALLBACK_SPEED
 	else:
-		max_health = clampi(
-			roundi(
-				(float(record.get("max_health", FALLBACK_HP)) * ECHO_HEALTH_MULTIPLIER + room_bonus.x)
-				* mob_stat_multiplier
-			),
-			1,
-			5000
-		)
+		max_health = clampi(int(record.get("max_health", FALLBACK_HP)), 1, 2000)
 		health = max_health
-		attack_damage = clampi(
-			roundi(
-				(float(record.get("attack_damage", FALLBACK_DAMAGE)) * ECHO_DAMAGE_MULTIPLIER + room_bonus.y)
-				* mob_stat_multiplier
-			),
-			1,
-			1000
-		)
-		movement_speed = clampf(
-			(
-				float(record.get("move_speed", FALLBACK_SPEED)) * ECHO_SPEED_MULTIPLIER
-				+ room_bonus.z
-			) * mob_stat_multiplier,
-			60.0,
-			600.0
-		)
+		attack_damage = clampi(int(record.get("attack_damage", FALLBACK_DAMAGE)), 1, 500)
+		movement_speed = clampf(float(record.get("move_speed", FALLBACK_SPEED)), 80.0, 400.0)
 	_configure_previous_self_art()
 	_update_health_bar()
 	queue_redraw()
@@ -275,25 +244,16 @@ func configure_archetype(configuration: EnemyArchetype) -> void:
 		_configure_animation()
 
 
-func configure_for_floor(floor_number: int, room_entry_count: int = 0) -> void:
+func configure_for_floor(floor_number: int, _room_entry_count: int = 0) -> void:
 	if is_previous_self:
 		return
 	var floor_steps := maxi(0, floor_number - 1)
-	var floor_health := roundi(float(archetype.maximum_health) * (1.0 + float(floor_steps) * 0.075))
-	var floor_damage := roundi(float(archetype.attack_damage) * (1.0 + float(floor_steps) * 0.05))
-	var floor_speed := archetype.movement_speed + float(floor_steps) * 3.0
-	var room_bonus := _get_room_player_stat_bonus(room_entry_count)
-	max_health = roundi((float(floor_health) + room_bonus.x) * mob_stat_multiplier)
+	max_health = roundi(float(archetype.maximum_health) * (1.0 + float(floor_steps) * FLOOR_HEALTH_STEP))
 	health = max_health
-	attack_damage = roundi((float(floor_damage) + room_bonus.y) * mob_stat_multiplier)
-	if not archetype.is_ranged and target != null:
-		movement_speed = target.movement_speed * MELEE_PLAYER_SPEED_FACTOR
-	else:
-		var melee_mobility := 1.4 if not archetype.is_ranged else 1.0
-		movement_speed = minf(
-			(floor_speed * melee_mobility + room_bonus.z) * mob_stat_multiplier,
-			400.0
-		)
+	attack_damage = roundi(float(archetype.attack_damage) * (1.0 + float(floor_steps) * FLOOR_DAMAGE_STEP))
+	var floor_speed := archetype.movement_speed + float(floor_steps) * FLOOR_SPEED_STEP
+	var melee_mobility := MELEE_MOBILITY_MULTIPLIER if not archetype.is_ranged else 1.0
+	movement_speed = minf(floor_speed * melee_mobility, 400.0)
 	_update_health_bar()
 	queue_redraw()
 
@@ -312,17 +272,6 @@ func apply_knockback(direction: Vector2, strength: float, duration: float = 0.2)
 		return
 	_knockback_velocity = knockback_direction * strength
 	_knockback_time = maxf(_knockback_time, duration)
-
-
-func _get_room_player_stat_bonus(room_entry_count: int) -> Vector3:
-	if target == null or room_entry_count <= 0:
-		return Vector3.ZERO
-	var room_factor := float(room_entry_count) * 0.01
-	return Vector3(
-		float(target.max_health) * room_factor,
-		float(target.attack_damage) * room_factor,
-		target.movement_speed * room_factor
-	)
 
 
 func weaken_for_opening_strike() -> void:

@@ -42,6 +42,7 @@ const PLAYER_DIRECTIONAL_ANIMATIONS := {
 		"frame_width": 62.0,
 		"frame_height": 80.0,
 		"row_y": [64.0, 148.0, 232.0, 318.0],
+		"durations": [1.15, 0.95, 1.05, 0.85],
 	},
 	&"walk": {
 		"frames": 8,
@@ -52,36 +53,104 @@ const PLAYER_DIRECTIONAL_ANIMATIONS := {
 		"frame_width": 60.0,
 		"frame_height": 82.0,
 		"row_y": [62.0, 148.0, 232.0, 318.0],
+		"durations": [1.0, 0.95, 1.0, 1.05, 1.0, 0.95, 1.0, 1.05],
 	},
 	&"melee_attack": {
 		"frames": 6,
 		"fps": 24.0,
 		"loop": false,
-		"x": 1056.0,
-		"step_x": 68.0,
-		"frame_width": 68.0,
-		"frame_height": 80.0,
-		"row_y": [64.0, 148.0, 232.0, 316.0],
+		"x": 1060.0,
+		"step_x": 72.0,
+		"frame_width": 78.0,
+		"frame_height": 74.0,
+		"row_y": [70.0, 154.0, 241.0, 323.0],
+		"frame_x_spans": [
+			[1060.0, 1126.0],
+			[1130.0, 1198.0],
+			[1200.0, 1270.0],
+			[1272.0, 1349.0],
+			[1350.0, 1414.0],
+			[1415.0, 1493.0],
+		],
+		"durations": [0.85, 0.95, 1.15, 1.25, 0.95, 0.85],
 	},
 	&"ranged_attack": {
 		"frames": 6,
 		"fps": 18.0,
 		"loop": false,
-		"x": 72.0,
+		"x": 88.0,
 		"step_x": 80.0,
-		"frame_width": 80.0,
-		"frame_height": 72.0,
-		"row_y": [477.0, 549.0, 621.0, 693.0],
+		"frame_width": 84.0,
+		"frame_height": 65.0,
+		"row_y": [480.0, 550.0, 619.0, 688.0],
+		"frame_x_spans": [
+			[88.0, 158.0],
+			[162.0, 238.0],
+			[242.0, 318.0],
+			[322.0, 406.0],
+			[408.0, 484.0],
+			[488.0, 550.0],
+		],
+		"durations": [0.85, 0.95, 1.05, 1.30, 1.00, 0.85],
 	},
 }
 const PLAYER_ANIMATIONS := {
-	"idle": {"path": "res://ASSETS/PLAYER ASSETS/Asset 02 — Player idle animation.png", "frames": 4, "fps": 6.0, "loop": true},
-	"walk": {"path": "res://ASSETS/PLAYER ASSETS/Asset 03 — Player walking animation.png", "frames": 8, "fps": 12.0, "loop": true},
-	"melee_attack": {"path": "res://ASSETS/PLAYER ASSETS/Asset 04 — Player melee attack.png", "frames": 6, "fps": 24.0, "loop": false},
-	"ranged_attack": {"path": "res://ASSETS/PLAYER ASSETS/Asset 05 — Player ranged attack.png", "frames": 6, "fps": 18.0, "loop": false},
-	"hurt": {"path": "res://ASSETS/PLAYER ASSETS/Asset 06 — Player hurt animation.png", "frames": 3, "fps": 16.0, "loop": false},
-	"death": {"path": "res://ASSETS/PLAYER ASSETS/Asset 07 — Player death animation.png", "frames": 6, "fps": 12.0, "loop": false},
-	"dodge": {"path": "res://ASSETS/PLAYER ASSETS/Asset 08 — Optional dodge animation.png", "frames": 4, "fps": 20.0, "loop": false},
+	"idle": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 02 — Player idle animation.png",
+		"frames": 4,
+		"fps": 6.0,
+		"loop": true,
+		"center_offsets": [-34.0, -10.0, 10.0, 18.0],
+		"durations": [1.15, 0.95, 1.05, 0.85],
+	},
+	"walk": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 03 — Player walking animation.png",
+		"frames": 8,
+		"fps": 12.0,
+		"loop": true,
+		"center_offsets": [-14.0, -14.0, -15.0, -7.0, 2.0, 5.0, 10.0, 18.0],
+		"durations": [1.0, 0.95, 1.0, 1.05, 1.0, 0.95, 1.0, 1.05],
+	},
+	"melee_attack": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 04 — Player melee attack.png",
+		"frames": 6,
+		"fps": 24.0,
+		"loop": false,
+		"center_offsets": [6.0, -6.0, 0.0, 0.0, 14.0, 2.0],
+		"durations": [0.85, 0.95, 1.25, 1.20, 0.95, 0.80],
+	},
+	"ranged_attack": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 05 — Player ranged attack.png",
+		"frames": 6,
+		"fps": 18.0,
+		"loop": false,
+		"center_offsets": [14.0, 16.0, 10.0, -14.0, 0.0, 18.0],
+		"durations": [0.85, 0.95, 1.05, 1.30, 1.00, 0.85],
+	},
+	"hurt": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 06 — Player hurt animation.png",
+		"frames": 3,
+		"fps": 16.0,
+		"loop": false,
+		"center_offsets": [-20.0, -2.0, -2.0],
+		"durations": [0.85, 1.25, 0.90],
+	},
+	"death": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 07 — Player death animation.png",
+		"frames": 6,
+		"fps": 12.0,
+		"loop": false,
+		"center_offsets": [10.0, -8.0, 0.0, 0.0, 0.0, 6.0],
+		"durations": [0.90, 0.95, 1.05, 1.05, 1.00, 1.05],
+	},
+	"dodge": {
+		"path": "res://ASSETS/PLAYER ASSETS/Asset 08 — Optional dodge animation.png",
+		"frames": 4,
+		"fps": 20.0,
+		"loop": false,
+		"center_offsets": [0.0, 6.0, -8.0, 24.0],
+		"durations": [0.85, 1.10, 1.15, 0.90],
+	},
 }
 const SKILL_DEFINITIONS := {
 	&"dungeon_edge": [
@@ -111,15 +180,25 @@ const SKILL_ANIMATION_SPEEDS := {
 	&"spinning_blade": 18.0,
 	&"ground_impact": 13.0,
 }
-const SKILL_FRAME_WIDTH := 224.0
-const SKILL_FRAME_HEIGHT := 420.0
+const SKILL_FRAME_DURATIONS := {
+	&"quick_draw": [0.75, 0.85, 0.90, 1.15, 1.45, 1.10, 0.95, 0.85],
+	&"volley": [0.80, 0.90, 1.00, 1.20, 0.85, 1.30, 1.05, 0.90],
+	&"shadow_shot": [0.85, 1.05, 1.05, 0.85, 1.50, 1.05, 0.90, 0.75],
+	&"quick_slash": [0.75, 1.05, 0.85, 1.55, 1.25, 0.95, 0.85, 0.75],
+	&"spinning_blade": [0.85, 0.90, 0.85, 1.05, 1.55, 1.10, 0.90, 0.80],
+	&"ground_impact": [0.85, 0.95, 1.05, 0.80, 1.65, 1.15, 0.85, 0.70],
+}
+const SKILL_FRAME_WIDTH := 320.0
+const SKILL_FRAME_HEIGHT := 360.0
+const SKILL_SPRITE_BASE_POSITION := Vector2(0.0, -43.0)
+const SKILL_SPRITE_BASE_SCALE := Vector2(0.305, 0.305)
+const GROUND_IMPACT_RADIUS := 190.0
 const SKILL_COOLDOWN_KEYS := [&"dungeon_edge", &"warden_crossbow"]
 
 var max_health: int = 100
 var health: int = 100
 var attack_damage: int = 10
 var movement_speed: float = 200.0
-var mob_stat_multiplier := 1.0
 var potion_count := 0
 var _sword_damage_multiplier := 1.0
 var _crossbow_damage_multiplier := 1.0
@@ -162,6 +241,14 @@ var _active_skill_aim_direction := Vector2.DOWN
 var _active_skill_effect_frames: Dictionary = {}
 var _skill_slash_tween: Tween
 var _skill_spin_tween: Tween
+var _skill_impact_tween: Tween
+var _skill_motion_tween: Tween
+var _last_horizontal_flip := false
+var _pickup_anim_time := 0.0
+var _pickup_anim_duration := 0.38
+var _pickup_anim_color := Color("ffd666")
+var _pickup_y_offset := 0.0
+var _pickup_tween: Tween
 
 @onready var _animated_sprite := $AnimatedSprite2D as AnimatedSprite2D
 @onready var _directional_sprite := $DirectionalSprite as AnimatedSprite2D
@@ -175,6 +262,7 @@ var _skill_spin_tween: Tween
 @onready var _melee_impact_effect := $MeleeImpactEffect as Sprite2D
 @onready var _skill_slash_effect := $SkillSlashEffect as Sprite2D
 @onready var _skill_spin_ring := $SkillSpinRing as Line2D
+@onready var _skill_impact_ring := get_node_or_null("SkillImpactRing") as Line2D
 @onready var _healing_effect := $HealingEffect as Sprite2D
 @onready var _reload_indicator := get_node_or_null("ReloadIndicator") as ProgressBar
 
@@ -248,7 +336,6 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	health = max_health
 	attack_damage = maxi(1, int(stats.get("attack_damage", 10)))
 	movement_speed = clampf(float(stats.get("move_speed", 200.0)), 80.0, 400.0)
-	mob_stat_multiplier = maxf(1.0, float(stats.get("mob_stat_multiplier", 1.0)))
 	_sword_damage_multiplier = clampf(float(stats.get("sword_damage_multiplier", 1.0)), 1.0, 2.0)
 	_crossbow_damage_multiplier = clampf(float(stats.get("crossbow_damage_multiplier", 1.0)), 1.0, 2.0)
 	touch_controls = controls
@@ -368,6 +455,7 @@ func activate_skill(skill_index: int) -> bool:
 		var aim_target := _get_ranged_target(_current_weapon().projectile_range * 1.4)
 		if aim_target != null:
 			_facing = (aim_target.global_position - global_position).normalized()
+			_active_skill_aim_direction = _facing
 			_update_facing_direction()
 	_play_skill_animation(_active_skill_id)
 	var activation_sound := _get_skill_sound(_active_skill_id)
@@ -404,10 +492,19 @@ func _play_skill_animation(skill_id: StringName) -> void:
 		push_error("Player skill animation is not available: %s" % animation_name)
 		_active_skill_id = &""
 		return
+	_stop_skill_motion_tween()
+	var orient_dir := _active_skill_aim_direction if _active_skill_aim_direction.length_squared() > 0.01 else _facing
+	if absf(orient_dir.x) > 0.08:
+		_last_horizontal_flip = orient_dir.x < 0.0
 	_animated_sprite.visible = false
 	_directional_sprite.visible = false
 	_skill_sprite.visible = true
-	_skill_sprite.rotation = _facing.angle()
+	_skill_sprite.rotation = 0.0
+	_skill_sprite.flip_h = _last_horizontal_flip
+	_skill_sprite.position = SKILL_SPRITE_BASE_POSITION
+	_skill_sprite.scale = SKILL_SPRITE_BASE_SCALE
+	_skill_sprite.speed_scale = 1.0
+	_skill_sprite.frame = 0
 	_skill_sprite.play(animation_name)
 	_update_equipped_sprites()
 
@@ -443,6 +540,7 @@ func _fire_active_skill_effect() -> void:
 				_current_weapon().projectile_range,
 				"QuickDrawBolt"
 			)
+			_play_skill_impact_punch(Vector2(-4.0 if not _last_horizontal_flip else 4.0, 0.0), Vector2(1.06, 0.95), 0.12)
 		&"shadow_shot":
 			_fire_skill_projectile(
 				roundi(attack_damage * _crossbow_damage_multiplier * 3.0),
@@ -451,9 +549,12 @@ func _fire_active_skill_effect() -> void:
 				"ShadowShot",
 				4
 			)
+			_play_skill_impact_punch(Vector2(-7.0 if not _last_horizontal_flip else 7.0, 0.0), Vector2(1.10, 0.92), 0.16)
+			_trigger_camera_shake(5.0, 0.16)
 		&"quick_slash":
 			_start_skill_melee(1.7, 0.22, 2.2, false)
 			_play_skill_slash_effect(_active_skill_aim_direction)
+			_play_skill_impact_punch(_active_skill_aim_direction * 6.0, Vector2(1.08, 0.94), 0.14)
 			_audio_manager.play_sfx("melee_impact")
 		&"spinning_blade":
 			var impact_center := global_position + _active_skill_aim_direction * SPINNING_BLADE_AIM_OFFSET
@@ -465,14 +566,18 @@ func _fire_active_skill_effect() -> void:
 				SPINNING_BLADE_KNOCKBACK_SPEED
 			)
 			_play_spinning_blade_effect(impact_center)
+			_play_skill_impact_punch(Vector2.ZERO, Vector2(1.09, 0.93), 0.18)
 			_audio_manager.play_sfx("melee_impact")
 		&"ground_impact":
 			_damage_enemies_in_radius(
 				global_position,
-				190.0,
+				GROUND_IMPACT_RADIUS,
 				roundi(attack_damage * _sword_damage_multiplier * 2.4),
 				0.8
 			)
+			_play_ground_impact_effect()
+			_play_skill_impact_punch(Vector2(0.0, 5.0), Vector2(1.14, 0.88), 0.20)
+			_trigger_camera_shake(8.5, 0.24)
 			_audio_manager.play_sfx("skill_ground_impact")
 
 
@@ -586,6 +691,10 @@ func _on_skill_animation_finished() -> void:
 	if _active_skill_id == &"":
 		return
 	_active_skill_id = &""
+	_stop_skill_motion_tween()
+	_skill_sprite.position = SKILL_SPRITE_BASE_POSITION
+	_skill_sprite.scale = SKILL_SPRITE_BASE_SCALE
+	_skill_sprite.rotation = 0.0
 	_skill_sprite.visible = false
 	_update_facing_pose(0.0)
 	_update_equipped_sprites()
@@ -595,14 +704,24 @@ func _on_skill_animation_finished() -> void:
 func _cancel_skill_animation() -> void:
 	_active_skill_id = &""
 	_active_skill_effect_frames.clear()
+	_stop_skill_motion_tween()
 	_stop_sword_skill_effects()
 	if is_instance_valid(_skill_sprite):
 		_skill_sprite.stop()
+		_skill_sprite.position = SKILL_SPRITE_BASE_POSITION
+		_skill_sprite.scale = SKILL_SPRITE_BASE_SCALE
+		_skill_sprite.rotation = 0.0
 		_skill_sprite.visible = false
 	if is_instance_valid(_animated_sprite):
 		_animated_sprite.visible = true
 	if is_instance_valid(_directional_sprite):
 		_directional_sprite.visible = false
+
+
+func _stop_skill_motion_tween() -> void:
+	if _skill_motion_tween != null and _skill_motion_tween.is_running():
+		_skill_motion_tween.kill()
+	_skill_motion_tween = null
 
 
 func _stop_sword_skill_effects() -> void:
@@ -618,12 +737,21 @@ func _stop_sword_skill_effects() -> void:
 			_skill_spin_tween.finished.disconnect(spin_finished)
 		if _skill_spin_tween.is_running():
 			_skill_spin_tween.kill()
+	if _skill_impact_tween != null:
+		var impact_finished := Callable(self, "_on_ground_impact_effect_finished")
+		if _skill_impact_tween.finished.is_connected(impact_finished):
+			_skill_impact_tween.finished.disconnect(impact_finished)
+		if _skill_impact_tween.is_running():
+			_skill_impact_tween.kill()
 	_skill_slash_tween = null
 	_skill_spin_tween = null
+	_skill_impact_tween = null
 	if is_instance_valid(_skill_slash_effect):
 		_skill_slash_effect.visible = false
 	if is_instance_valid(_skill_spin_ring):
 		_skill_spin_ring.visible = false
+	if is_instance_valid(_skill_impact_ring):
+		_skill_impact_ring.visible = false
 
 
 func _emit_skill_state() -> void:
@@ -761,6 +889,17 @@ func _setup_skill_effects() -> void:
 		var angle := TAU * float(point_index) / 64.0
 		ring_points.append(Vector2(cos(angle), sin(angle)) * SPINNING_BLADE_RADIUS)
 	_skill_spin_ring.points = ring_points
+	if _skill_impact_ring != null:
+		_skill_impact_ring.width = 8.0
+		_skill_impact_ring.default_color = Color("ff6c4c")
+		_skill_impact_ring.closed = true
+		_skill_impact_ring.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_skill_impact_ring.visible = false
+		var impact_points := PackedVector2Array()
+		for point_index in 48:
+			var angle := TAU * float(point_index) / 48.0
+			impact_points.append(Vector2(cos(angle) * GROUND_IMPACT_RADIUS, sin(angle) * GROUND_IMPACT_RADIUS * 0.72))
+		_skill_impact_ring.points = impact_points
 
 
 func _play_skill_slash_effect(direction: Vector2) -> void:
@@ -842,6 +981,73 @@ func _on_spinning_blade_effect_finished() -> void:
 	_skill_spin_ring.visible = false
 	_skill_slash_effect.visible = false
 	_skill_spin_tween = null
+
+
+func _play_ground_impact_effect() -> void:
+	if _skill_impact_ring == null:
+		return
+	if _skill_impact_tween != null and _skill_impact_tween.is_running():
+		_skill_impact_tween.kill()
+	_skill_impact_ring.position = Vector2(0.0, 6.0)
+	_skill_impact_ring.scale = Vector2.ONE * 0.22
+	_skill_impact_ring.modulate = Color("ff8c52")
+	_skill_impact_ring.visible = true
+	_skill_impact_tween = create_tween()
+	_skill_impact_tween.set_parallel(true)
+	_skill_impact_tween.tween_property(_skill_impact_ring, "scale", Vector2.ONE * 1.04, 0.36).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_skill_impact_tween.tween_property(_skill_impact_ring, "modulate:a", 0.0, 0.36).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_skill_impact_tween.finished.connect(_on_ground_impact_effect_finished, CONNECT_ONE_SHOT)
+
+
+func _on_ground_impact_effect_finished() -> void:
+	if is_instance_valid(_skill_impact_ring):
+		_skill_impact_ring.visible = false
+	_skill_impact_tween = null
+
+
+func _play_skill_impact_punch(offset_delta: Vector2, scale_multiplier: Vector2, duration: float) -> void:
+	if not is_instance_valid(_skill_sprite) or not _skill_sprite.visible:
+		return
+	_stop_skill_motion_tween()
+	_skill_sprite.position = SKILL_SPRITE_BASE_POSITION + offset_delta
+	_skill_sprite.scale = Vector2(
+		SKILL_SPRITE_BASE_SCALE.x * scale_multiplier.x,
+		SKILL_SPRITE_BASE_SCALE.y * scale_multiplier.y
+	)
+	_skill_motion_tween = create_tween()
+	_skill_motion_tween.set_parallel(true)
+	_skill_motion_tween.tween_property(
+		_skill_sprite,
+		"position",
+		SKILL_SPRITE_BASE_POSITION,
+		duration
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_skill_motion_tween.tween_property(
+		_skill_sprite,
+		"scale",
+		SKILL_SPRITE_BASE_SCALE,
+		duration
+	).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
+func _trigger_camera_shake(intensity: float, duration: float) -> void:
+	var camera := get_node_or_null("Camera2D") as Camera2D
+	if camera == null:
+		return
+	var shake_tween := create_tween()
+	var steps := 4
+	var step_duration := duration / float(steps + 1)
+	for step_index in range(steps):
+		var decay := 1.0 - float(step_index) / float(steps)
+		var sign_x := 1.0 if step_index % 2 == 0 else -1.0
+		var sign_y := -1.0 if step_index % 2 == 0 else 1.0
+		shake_tween.tween_property(
+			camera,
+			"offset",
+			Vector2(sign_x * intensity * decay, sign_y * intensity * 0.7 * decay),
+			step_duration
+		)
+	shake_tween.tween_property(camera, "offset", Vector2.ZERO, step_duration)
 
 
 func _end_melee_attack() -> void:
@@ -1124,6 +1330,44 @@ func use_potion() -> bool:
 	return true
 
 
+func play_pickup_animation(pickup_kind: StringName = &"scrap", floating_text: String = "") -> void:
+	_pickup_anim_duration = 0.42 if pickup_kind == &"potion" else 0.36
+	_pickup_anim_time = _pickup_anim_duration
+	_pickup_anim_color = Color("ff657a") if pickup_kind == &"potion" else Color("ffd666")
+	if _pickup_tween != null and _pickup_tween.is_running():
+		_pickup_tween.kill()
+	_pickup_y_offset = 0.0
+	_pickup_tween = create_tween()
+	_pickup_tween.tween_property(self, "_pickup_y_offset", -8.0, 0.10).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	_pickup_tween.tween_property(self, "_pickup_y_offset", 1.5, 0.12).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+	_pickup_tween.tween_property(self, "_pickup_y_offset", 0.0, 0.12).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	if not floating_text.is_empty():
+		_spawn_pickup_floating_text(floating_text, _pickup_anim_color)
+	queue_redraw()
+
+
+func _spawn_pickup_floating_text(text: String, tint: Color) -> void:
+	var popup := Label.new()
+	popup.name = "PickupPopup"
+	popup.text = text
+	popup.z_index = 12
+	popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	popup.position = Vector2(-56.0, -86.0)
+	popup.size = Vector2(112.0, 22.0)
+	popup.add_theme_font_size_override("font_size", 12)
+	popup.add_theme_color_override("font_color", tint)
+	popup.add_theme_color_override("font_shadow_color", Color(0.02, 0.01, 0.03, 0.95))
+	popup.add_theme_constant_override("shadow_offset_x", 1)
+	popup.add_theme_constant_override("shadow_offset_y", 1)
+	add_child(popup)
+	var tween := popup.create_tween()
+	tween.set_parallel(true)
+	tween.tween_property(popup, "position:y", -124.0, 0.68).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tween.tween_property(popup, "modulate:a", 0.0, 0.68).set_delay(0.18)
+	tween.chain().tween_callback(popup.queue_free)
+
+
 func _show_healing_effect() -> void:
 	if not is_instance_valid(_healing_effect):
 		return
@@ -1202,7 +1446,17 @@ func _physics_process(delta: float) -> void:
 		_slash_effect.visible = false
 	if _melee_impact_time == 0.0:
 		_melee_impact_effect.visible = false
-	_animated_sprite.modulate = Color("d3fff2") if _invulnerability_time > 0.0 else Color.WHITE
+	if _pickup_anim_time > 0.0:
+		_pickup_anim_time = maxf(0.0, _pickup_anim_time - delta)
+		queue_redraw()
+	var base_tint := Color("d3fff2") if _invulnerability_time > 0.0 else Color.WHITE
+	if _pickup_anim_time > 0.0:
+		var pickup_flash := clampf(_pickup_anim_time / maxf(_pickup_anim_duration, 0.01), 0.0, 1.0)
+		base_tint = base_tint.lerp(_pickup_anim_color.lightened(0.45), pickup_flash * 0.55)
+	_animated_sprite.modulate = base_tint
+	_directional_sprite.modulate = base_tint
+	if _skill_sprite != null:
+		_skill_sprite.modulate = base_tint
 
 	if not controls_enabled or not is_alive:
 		velocity = Vector2.ZERO
@@ -1232,6 +1486,9 @@ func _physics_process(delta: float) -> void:
 	if _dodge_time > 0.0:
 		_dodge_time = maxf(0.0, _dodge_time - delta)
 		velocity = _dodge_direction * movement_speed * 3.2
+	elif not _active_skill_id.is_empty():
+		var skill_move_factor := 0.45 if _active_skill_id == &"spinning_blade" else 0.18
+		velocity = movement * movement_speed * skill_move_factor
 	else:
 		velocity = movement * movement_speed
 
@@ -1250,16 +1507,24 @@ func _movement_input() -> Vector2:
 	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
 
-func _update_facing_pose(delta: float) -> void:
+func _update_facing_pose(_delta: float) -> void:
 	if _facing.length_squared() < 0.01:
 		return
+	if absf(_facing.x) > 0.08:
+		_last_horizontal_flip = _facing.x < 0.0
 	_update_facing_direction()
+	if not _active_skill_id.is_empty():
+		_animated_sprite.visible = false
+		_directional_sprite.visible = false
+		if _skill_sprite != null:
+			_skill_sprite.visible = true
+		return
 	var uses_directional_animation := (
 		_facing_direction != &"down"
 		and (_action_animation == &"" or PLAYER_DIRECTIONAL_ANIMATIONS.has(_action_animation))
 	)
 	_animated_sprite.rotation = 0.0
-	_animated_sprite.position = Vector2(0.0, -35.0)
+	_animated_sprite.position = Vector2(0.0, -35.0 + _pickup_y_offset)
 	_animated_sprite.flip_h = false
 	_animated_sprite.visible = not uses_directional_animation
 	_directional_sprite.visible = uses_directional_animation
@@ -1270,7 +1535,7 @@ func _update_facing_pose(delta: float) -> void:
 		_play_directional_animation(animation)
 		var walking := velocity.length_squared() > 0.01
 		var bob := absf(sin(_weapon_pose_time * 12.0)) * 1.1 if walking else 0.0
-		_directional_sprite.position = Vector2(0.0, -29.0 - bob)
+		_directional_sprite.position = Vector2(0.0, -29.0 - bob + _pickup_y_offset)
 
 
 func _update_facing_direction() -> void:
@@ -1295,6 +1560,7 @@ func _build_skill_sprite_frames() -> SpriteFrames:
 	for skill_id in SKILL_ANIMATION_ROWS:
 		var row := int(SKILL_ANIMATION_ROWS[skill_id])
 		var animation_name := StringName("skill_%s" % skill_id)
+		var frame_durations: Array = SKILL_FRAME_DURATIONS.get(skill_id, [])
 		sprite_frames.add_animation(animation_name)
 		sprite_frames.set_animation_speed(animation_name, float(SKILL_ANIMATION_SPEEDS[skill_id]))
 		sprite_frames.set_animation_loop(animation_name, false)
@@ -1307,7 +1573,8 @@ func _build_skill_sprite_frames() -> SpriteFrames:
 				SKILL_FRAME_WIDTH,
 				SKILL_FRAME_HEIGHT
 			)
-			sprite_frames.add_frame(animation_name, frame)
+			var duration := float(frame_durations[frame_index]) if frame_index < frame_durations.size() else 1.0
+			sprite_frames.add_frame(animation_name, frame, duration)
 	return sprite_frames
 
 
@@ -1326,6 +1593,10 @@ func _build_directional_sprite_frames() -> SpriteFrames:
 	sprite_frames.remove_animation("default")
 	for animation_key in PLAYER_DIRECTIONAL_ANIMATIONS:
 		var configuration: Dictionary = PLAYER_DIRECTIONAL_ANIMATIONS[animation_key]
+		var durations: Array = configuration.get("durations", [])
+		var frame_x_spans: Array = configuration.get("frame_x_spans", [])
+		var logical_width := float(configuration["frame_width"])
+		var frame_height := float(configuration["frame_height"])
 		for direction_index in PLAYER_DIRECTIONS.size():
 			var animation_name := StringName("%s_%s" % [animation_key, PLAYER_DIRECTIONS[direction_index]])
 			sprite_frames.add_animation(animation_name)
@@ -1334,13 +1605,24 @@ func _build_directional_sprite_frames() -> SpriteFrames:
 			for frame_index in int(configuration["frames"]):
 				var frame := AtlasTexture.new()
 				frame.atlas = PLAYER_MASTER_SHEET
-				frame.region = Rect2(
-					float(configuration["x"]) + float(frame_index) * float(configuration["step_x"]),
-					float(configuration["row_y"][direction_index]),
-					float(configuration["frame_width"]),
-					float(configuration["frame_height"])
-				)
-				sprite_frames.add_frame(animation_name, frame)
+				var row_y := float(configuration["row_y"][direction_index])
+				if frame_index < frame_x_spans.size():
+					var span: Array = frame_x_spans[frame_index]
+					var span_x := float(span[0])
+					var span_width := float(span[1]) - span_x
+					frame.region = Rect2(span_x, row_y, span_width, frame_height)
+					var pad_x := maxf(0.0, logical_width - span_width)
+					if pad_x > 0.0:
+						frame.margin = Rect2(pad_x * 0.5, 0.0, pad_x, 0.0)
+				else:
+					frame.region = Rect2(
+						float(configuration["x"]) + float(frame_index) * float(configuration["step_x"]),
+						row_y,
+						logical_width,
+						frame_height
+					)
+				var duration := float(durations[frame_index]) if frame_index < durations.size() else 1.0
+				sprite_frames.add_frame(animation_name, frame, duration)
 	return sprite_frames
 
 
@@ -1360,13 +1642,23 @@ func _build_sprite_frames() -> SpriteFrames:
 		sprite_frames.set_animation_speed(animation_name, float(config["fps"]))
 		sprite_frames.set_animation_loop(animation_name, bool(config["loop"]))
 		var frame_count := int(config["frames"])
+		var center_offsets: Array = config.get("center_offsets", [])
+		var durations: Array = config.get("durations", [])
+		var max_abs_offset := 0.0
+		for offset_value in center_offsets:
+			max_abs_offset = maxf(max_abs_offset, absf(float(offset_value)))
 		for frame_index in frame_count:
 			var start_x := floori(float(frame_index) * texture.get_width() / frame_count)
 			var end_x := floori(float(frame_index + 1) * texture.get_width() / frame_count)
 			var frame := AtlasTexture.new()
 			frame.atlas = texture
 			frame.region = Rect2(start_x, 0, end_x - start_x, texture.get_height())
-			sprite_frames.add_frame(animation_name, frame)
+			if max_abs_offset > 0.0:
+				var shift_x := float(center_offsets[frame_index]) if frame_index < center_offsets.size() else 0.0
+				# Keep every frame centered in an identical virtual canvas width to eliminate horizontal loop drift.
+				frame.margin = Rect2(max_abs_offset + shift_x, 0.0, max_abs_offset * 2.0, 0.0)
+			var duration := float(durations[frame_index]) if frame_index < durations.size() else 1.0
+			sprite_frames.add_frame(animation_name, frame, duration)
 
 	if not sprite_frames.has_animation("idle"):
 		push_error("The player idle animation is unavailable.")
@@ -1399,7 +1691,7 @@ func _play_action_animation(animation: StringName) -> bool:
 
 
 func _update_sprite_animation() -> void:
-	if _action_animation != &"":
+	if not _active_skill_id.is_empty() or _action_animation != &"":
 		return
 	var next_animation: StringName = &"walk" if velocity.length_squared() > 0.01 else &"idle"
 	var animation_speed := (
@@ -1432,3 +1724,20 @@ func _draw() -> void:
 	draw_circle(Vector2(0, 7), 22, Color(0.008, 0.016, 0.022, 0.48))
 	if _dodge_time > 0.0:
 		draw_arc(Vector2.ZERO, 25, 0.0, TAU, 28, Color(0.43, 0.9, 0.78, 0.8), 2.0, true)
+	if _pickup_anim_time > 0.0:
+		var progress := 1.0 - (_pickup_anim_time / maxf(_pickup_anim_duration, 0.01))
+		var fade := 1.0 - progress
+		var ring_radius := lerpf(16.0, 52.0, progress)
+		var ring_color := Color(_pickup_anim_color.r, _pickup_anim_color.g, _pickup_anim_color.b, fade * 0.88)
+		draw_arc(Vector2(0.0, -18.0), ring_radius, 0.0, TAU, 32, ring_color, maxf(1.5, 3.5 * fade), true)
+		var inner_color := Color(1.0, 0.96, 0.82, fade * 0.32)
+		draw_circle(Vector2(0.0, -24.0), lerpf(12.0, 30.0, progress), inner_color)
+		for mote_index in 6:
+			var angle := TAU * float(mote_index) / 6.0 + progress * 1.4
+			var mote_dist := lerpf(10.0, 34.0, progress)
+			var mote_pos := Vector2(cos(angle) * mote_dist, -12.0 - progress * 44.0 + sin(angle) * 8.0)
+			var mote_size := maxf(1.5, 3.6 * fade)
+			draw_rect(
+				Rect2(mote_pos - Vector2.ONE * mote_size * 0.5, Vector2.ONE * mote_size),
+				Color(1.0, 0.96, 0.78, fade * 0.95)
+			)

@@ -6,11 +6,17 @@ enum EncounterState { COMBAT, BOSS, CLEARED }
 signal room_cleared(floor_number: int, room_number: int)
 signal exit_entered
 signal potion_collected(stack_count: int)
+signal scrap_collected(amount: int)
+signal chest_spawned
 signal boss_encounter_started(boss: DungeonBoss)
 signal boss_health_changed(boss_name: String, current: int, maximum: int)
 signal boss_defeated(boss_id: StringName)
 
 const ROOM_SIZE := Vector2(1280.0, 720.0)
+const GOLD_SCRAP_SCENE := preload("res://scenes/dungeon/gold_scrap_pickup.tscn")
+const ORDINARY_ENEMY_SCRAP_VALUE := 5
+const PREVIOUS_SELF_SCRAP_DROPS := 3
+const CHEST_SPAWN_POSITION := Vector2(640.0, 355.0)
 const BOSS_ARENA_BACKGROUND := preload("res://ASSETS/Floor 5 Reveal Cutscenes/Asset 50 — Floor 5 boss arena background.png")
 const BOSS_ROOM_ENTRANCE_SHEET := preload("res://ASSETS/DUNGEON ENVIRONMENT ASSETS/Asset 32 — Dungeon entrances and exits.png")
 const UPPER_FLOOR_ATLAS := preload("res://ASSETS/DUNGEON ENVIRONMENT ASSETS/Asset 27 — Upper dungeon floor tileset.png")
@@ -43,7 +49,8 @@ const PREVIOUS_SELF_REVIVAL_SHEET := preload("res://ASSETS/PLAYER ASSETS/Previou
 const REVIVAL_FRAME_SIZE := Vector2(688.0, 768.0)
 const REVIVAL_ANIMATION_COLUMNS := 3
 const REVIVAL_ANIMATION_FPS := 7.2
-const MAX_ECHO_RECORDS := 3
+const AUTHORED_ECHO_SLOT_COUNT := 3
+const ECHO_GRAVE_SCENE := preload("res://scenes/dungeon/echo_grave.tscn")
 const ROOM_OBSTACLE_LAYOUTS := [
 	[],
 	[Rect2(256.0, 284.0, 112.0, 30.0), Rect2(912.0, 390.0, 112.0, 30.0)],
@@ -81,6 +88,8 @@ var _enemy_container: Node2D
 var _world_geometry: Node2D
 var _layout_index := -1
 var _obstacle_rects: Array[Rect2] = []
+var _map_profile: Dictionary = {}
+var _playable_polygon: PackedVector2Array = PackedVector2Array()
 var _is_initialized := false
 
 
@@ -119,10 +128,12 @@ func _initialize_room() -> void:
 		return
 	_world_geometry = $WorldGeometry as Node2D
 	_enemy_container = $Enemies as Node2D
+	_map_profile = FloorMapProfiles.get_profile(floor_definition.floor_number)
+	_playable_polygon = _map_profile.get("polygon", PackedVector2Array()) as PackedVector2Array
 	_configure_floor_layer()
 	_build_room_geometry()
 	_spawn_enemies()
-	_spawn_healing_pickup()
+	_prepare_room_rewards()
 	_create_exit_trigger()
 	_is_initialized = true
 	queue_redraw()
@@ -152,6 +163,29 @@ func get_obstacle_count() -> int:
 	return _obstacle_rects.size()
 
 
+func get_map_shape_kind() -> String:
+	return str(_map_profile.get("shape_kind", ""))
+
+
+func get_playable_polygon() -> PackedVector2Array:
+	return _playable_polygon
+
+
+func get_map_texture_path() -> String:
+	var backdrop := get_node_or_null("MapBackdrop") as Sprite2D
+	if backdrop != null and backdrop.texture != null:
+		return backdrop.texture.resource_path
+	return ""
+
+
+func is_point_inside_playable_area(local_point: Vector2, margin: float = 0.0) -> bool:
+	return FloorMapProfiles.is_point_inside_polygon(_playable_polygon, local_point, margin)
+
+
+func clamp_point_to_playable_area(local_point: Vector2, margin: float = 28.0) -> Vector2:
+	return FloorMapProfiles.clamp_point_inside_polygon(_playable_polygon, local_point, margin)
+
+
 func is_player_at_exit(player_node: Node2D) -> bool:
 	if player_node == null:
 		return false
@@ -166,7 +200,8 @@ func _spawn_enemies() -> void:
 
 	var enemy_count := floor_definition.base_enemy_count
 	_remaining_enemies = 0
-	var spawn_columns := [320.0, 640.0, 960.0]
+	var spawn_columns := [350.0, 640.0, 930.0]
+	var used_spawns: Array[Vector2] = []
 	for enemy_index in enemy_count:
 		var enemy_name := "Enemy%02d" % (enemy_index + 1)
 		var enemy := _enemy_container.get_node_or_null(enemy_name) as FacilityEnemy
@@ -182,14 +217,18 @@ func _spawn_enemies() -> void:
 		enemy.collision_mask = 6
 		enemy.get_node("CollisionShape2D").set_deferred("disabled", false)
 		enemy.configure_archetype(ENEMY_ARCHETYPES[archetype_index])
-		enemy.position = Vector2(
+		var raw_spawn := Vector2(
 			spawn_columns[enemy_index % spawn_columns.size()],
-			248.0 + floorf(float(enemy_index) / float(spawn_columns.size())) * 112.0
+			224.0 + floorf(float(enemy_index) / float(spawn_columns.size())) * 96.0
 		)
+		var safe_spawn := _resolve_safe_enemy_spawn(raw_spawn, used_spawns)
+		used_spawns.append(safe_spawn)
+		enemy.position = safe_spawn
 		enemy.configure_player(player)
-		enemy.configure_for_floor(floor_definition.floor_number, layout_seed + 1)
-		if not enemy.defeated.is_connected(_on_enemy_defeated):
-			enemy.defeated.connect(_on_enemy_defeated)
+		enemy.configure_for_floor(floor_definition.floor_number)
+		var defeated_callback := _on_enemy_defeated.bind(enemy)
+		if not enemy.defeated.is_connected(defeated_callback):
+			enemy.defeated.connect(defeated_callback)
 		_remaining_enemies += 1
 	for enemy_index in range(enemy_count, 10):
 		var unused_enemy := _enemy_container.get_node_or_null("Enemy%02d" % (enemy_index + 1)) as FacilityEnemy
@@ -221,7 +260,7 @@ func _spawn_boss() -> void:
 	boss.visible = true
 	boss.get_node("CollisionShape2D").set_deferred("disabled", false)
 	var source_snapshot := echo_snapshot if not echo_snapshot.is_empty() else player.build_run_record()
-	boss.configure(player, source_snapshot, floor_definition.boss_id == &"hollow_warden")
+	boss.configure(player, source_snapshot, floor_definition.boss_id == &"hollow_warden", floor_definition.floor_number)
 	if not boss.health_changed.is_connected(_on_boss_health_changed):
 		boss.health_changed.connect(_on_boss_health_changed)
 	if not boss.defeated.is_connected(_on_boss_defeated):
@@ -232,21 +271,12 @@ func _spawn_boss() -> void:
 
 
 func _spawn_saved_echoes() -> void:
+	_hide_echo_placeholders()
 	if previous_self_scene == null:
 		return
 	var occupied_positions: Array[Vector2] = []
-	for echo_index in MAX_ECHO_RECORDS:
-		var echo_name := "PreviousSelf" if echo_index == 0 else "PreviousSelf%02d" % (echo_index + 1)
-		var grave_name := "EchoGrave%02d" % (echo_index + 1)
-		var echo := _enemy_container.get_node_or_null(echo_name) as FacilityEnemy
-		var grave := _enemy_container.get_node_or_null(grave_name) as Node2D
-		if echo == null or grave == null:
-			push_error("The dungeon room is missing authored echo/grave slot %d." % (echo_index + 1))
-			continue
-		_hide_echo_slot(echo, grave)
-		if echo_index >= echo_records.size():
-			continue
-		var record: Dictionary = echo_records[echo_index]
+	var spawn_slot_index := 0
+	for record in echo_records:
 		if (
 			int(record.get("death_floor", 0)) != floor_definition.floor_number
 			or int(record.get("death_room", 0)) != room_index + 1
@@ -262,15 +292,19 @@ func _spawn_saved_echoes() -> void:
 			or typeof(y_position) not in [TYPE_INT, TYPE_FLOAT]
 		):
 			continue
-		var spawn_position := Vector2(
+		var slot := _acquire_echo_slot(spawn_slot_index)
+		var echo := slot.get("echo") as FacilityEnemy
+		var grave := slot.get("grave") as Node2D
+		if echo == null or grave == null:
+			continue
+		spawn_slot_index += 1
+		var base_position := Vector2(
 			clampf(float(x_position), 32.0, ROOM_SIZE.x - 32.0),
 			clampf(float(y_position), 32.0, ROOM_SIZE.y - 32.0)
 		)
-		for occupied_position in occupied_positions:
-			if occupied_position.distance_to(spawn_position) < 44.0:
-				spawn_position.x = clampf(spawn_position.x + 48.0, 32.0, ROOM_SIZE.x - 32.0)
+		var spawn_position := _resolve_echo_spawn_position(base_position, occupied_positions)
 		occupied_positions.append(spawn_position)
-		echo.configure_player(player, record, layout_seed + 1)
+		echo.configure_player(player, record)
 		echo.position = spawn_position
 		echo.modulate.a = 0.0
 		echo.visible = true
@@ -281,12 +315,10 @@ func _spawn_saved_echoes() -> void:
 		grave.scale = Vector2.ONE
 		grave.modulate.a = 1.0
 		grave.visible = true
-		if not echo.defeated.is_connected(_on_enemy_defeated):
-			echo.defeated.connect(_on_enemy_defeated)
+		var echo_defeated_callback := _on_enemy_defeated.bind(echo)
+		if not echo.defeated.is_connected(echo_defeated_callback):
+			echo.defeated.connect(echo_defeated_callback)
 		_remaining_enemies += 1
-		var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
-		if audio_manager != null:
-			audio_manager.play_sfx("echo")
 		var grave_marker := grave.get_node_or_null("GraveMarker") as Sprite2D
 		var revival_animation := grave.get_node_or_null("RevivalAnimation") as AnimatedSprite2D
 		if revival_animation != null:
@@ -312,10 +344,97 @@ func _spawn_saved_echoes() -> void:
 			emergence.tween_property(echo, "position:y", spawn_position.y, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 			emergence.parallel().tween_property(echo, "modulate:a", 1.0, 0.56)
 			emergence.tween_callback(_activate_echo.bind(echo, collision))
+	if spawn_slot_index > 0:
+		var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
+		if audio_manager != null:
+			audio_manager.play_sfx("echo")
+
+
+func _acquire_echo_slot(slot_index: int) -> Dictionary:
+	var echo_name := "PreviousSelf" if slot_index == 0 else "PreviousSelf%02d" % (slot_index + 1)
+	var grave_name := "EchoGrave%02d" % (slot_index + 1)
+	if slot_index < AUTHORED_ECHO_SLOT_COUNT:
+		var authored_echo := _enemy_container.get_node_or_null(echo_name) as FacilityEnemy
+		var authored_grave := _enemy_container.get_node_or_null(grave_name) as Node2D
+		if authored_echo == null or authored_grave == null:
+			push_error("The dungeon room is missing authored echo/grave slot %d." % (slot_index + 1))
+			return {}
+		return {"echo": authored_echo, "grave": authored_grave}
+
+	var dynamic_echo := previous_self_scene.instantiate() as FacilityEnemy
+	var dynamic_grave := ECHO_GRAVE_SCENE.instantiate() as Node2D
+	if dynamic_echo == null or dynamic_grave == null:
+		push_error("Could not instantiate dynamic previous-self slot %d." % (slot_index + 1))
+		if dynamic_echo != null:
+			dynamic_echo.free()
+		if dynamic_grave != null:
+			dynamic_grave.free()
+		return {}
+	dynamic_echo.name = echo_name
+	dynamic_echo.is_previous_self = true
+	dynamic_echo.set_meta("dynamic_echo_slot", true)
+	dynamic_grave.name = grave_name
+	dynamic_grave.set_meta("dynamic_echo_slot", true)
+	_enemy_container.add_child(dynamic_echo)
+	_enemy_container.add_child(dynamic_grave)
+	_hide_echo_slot(dynamic_echo, dynamic_grave)
+	return {"echo": dynamic_echo, "grave": dynamic_grave}
+
+
+func _resolve_safe_enemy_spawn(desired: Vector2, occupied_positions: Array[Vector2]) -> Vector2:
+	var candidate := clamp_point_to_playable_area(desired, 52.0)
+	if _is_enemy_spawn_clear(candidate, occupied_positions):
+		return candidate
+	for ring in range(1, 9):
+		var radius := 44.0 * float(ring)
+		var samples := 8 * ring
+		for sample_index in samples:
+			var angle := TAU * float(sample_index) / float(samples)
+			var probe := desired + Vector2(cos(angle), sin(angle)) * radius
+			if is_point_inside_playable_area(probe, 52.0) and _is_enemy_spawn_clear(probe, occupied_positions):
+				return probe
+	return clamp_point_to_playable_area(Vector2(640.0, 290.0), 52.0)
+
+
+func _is_enemy_spawn_clear(candidate: Vector2, occupied_positions: Array[Vector2]) -> bool:
+	if candidate.distance_to(Vector2(640.0, 610.0)) < 120.0:
+		return false
+	for rect in _obstacle_rects:
+		if rect.grow(38.0).has_point(candidate):
+			return false
+	for existing in occupied_positions:
+		if existing.distance_to(candidate) < 42.0:
+			return false
+	return true
+
+
+func _resolve_echo_spawn_position(base_position: Vector2, occupied_positions: Array[Vector2]) -> Vector2:
+	var safe_base := base_position if is_point_inside_playable_area(base_position, 24.0) else clamp_point_to_playable_area(base_position, 32.0)
+	if _is_echo_position_clear(safe_base, occupied_positions):
+		return safe_base
+	for ring in range(1, 8):
+		var radius := 48.0 * float(ring)
+		var samples := 8 * ring
+		for sample_index in samples:
+			var angle := TAU * float(sample_index) / float(samples)
+			var candidate := clamp_point_to_playable_area(
+				safe_base + Vector2(cos(angle) * radius, sin(angle) * radius),
+				32.0
+			)
+			if _is_echo_position_clear(candidate, occupied_positions):
+				return candidate
+	return safe_base
+
+
+func _is_echo_position_clear(candidate: Vector2, occupied_positions: Array[Vector2]) -> bool:
+	for occupied_position in occupied_positions:
+		if occupied_position.distance_to(candidate) < 44.0:
+			return false
+	return true
 
 
 func _hide_echo_placeholders() -> void:
-	for echo_index in MAX_ECHO_RECORDS:
+	for echo_index in AUTHORED_ECHO_SLOT_COUNT:
 		var echo_name := "PreviousSelf" if echo_index == 0 else "PreviousSelf%02d" % (echo_index + 1)
 		var echo := _enemy_container.get_node_or_null(echo_name) as FacilityEnemy
 		var grave := _enemy_container.get_node_or_null("EchoGrave%02d" % (echo_index + 1)) as Node2D
@@ -323,6 +442,10 @@ func _hide_echo_placeholders() -> void:
 			push_error("The dungeon room is missing authored echo/grave slot %d." % (echo_index + 1))
 			continue
 		_hide_echo_slot(echo, grave)
+	for child in _enemy_container.get_children():
+		if child.has_meta("dynamic_echo_slot"):
+			_enemy_container.remove_child(child)
+			child.queue_free()
 
 
 func _hide_echo_slot(echo: FacilityEnemy, grave: Node2D) -> void:
@@ -401,21 +524,86 @@ func _activate_echo(echo: FacilityEnemy, collision: CollisionShape2D) -> void:
 	collision.set_deferred("disabled", false)
 
 
-func _spawn_healing_pickup() -> void:
+func get_reward_chest() -> RewardChest:
+	return get_node_or_null("RewardChest") as RewardChest
+
+
+func try_open_nearby_chest(player_node: RunnerController) -> bool:
+	var chest := get_reward_chest()
+	if chest == null or not chest.is_spawned() or chest.is_opened() or player_node == null:
+		return false
+	if player_node.global_position.distance_to(chest.global_position) <= 84.0:
+		return chest.open(player_node)
+	return false
+
+
+func _prepare_room_rewards() -> void:
+	# Health potions no longer auto-spawn on room/floor entry; they come from the room-clear chest.
+	var pickup := get_node_or_null("HealingPickup") as HealingPickup
+	if pickup != null:
+		pickup.visible = false
+		var collision := pickup.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if collision != null:
+			collision.set_deferred("disabled", true)
+		if not pickup.collected.is_connected(_on_potion_collected):
+			pickup.collected.connect(_on_potion_collected)
+	else:
+		push_error("The dungeon room scene is missing its HealingPickup node.")
+
+	var chest := get_reward_chest()
+	if chest != null:
+		chest.reset_hidden()
+		if not chest.chest_opened.is_connected(_on_reward_chest_opened):
+			chest.chest_opened.connect(_on_reward_chest_opened)
+	else:
+		push_error("The dungeon room scene is missing its RewardChest node.")
+
+
+func _spawn_room_clear_chest() -> void:
+	# Skip spawning a chest on the final floor's boss arena since defeating the final boss ends the run immediately.
+	if floor_definition != null and floor_definition.boss_id == &"hollow_warden" and room_index == floor_definition.room_count - 1:
+		return
+	var chest := get_reward_chest()
+	if chest == null or chest.is_spawned():
+		return
+	chest.spawn_at(CHEST_SPAWN_POSITION)
+	chest_spawned.emit()
+
+
+func _on_reward_chest_opened(chest_local_position: Vector2, _collector: RunnerController) -> void:
 	var pickup := get_node_or_null("HealingPickup") as HealingPickup
 	if pickup == null:
-		push_error("The dungeon room scene is missing its HealingPickup node.")
 		return
+	var landing_position := clamp_point_to_playable_area(
+		Vector2(
+			clampf(chest_local_position.x, 96.0, ROOM_SIZE.x - 96.0),
+			clampf(chest_local_position.y + 56.0, 140.0, ROOM_SIZE.y - 96.0)
+		),
+		42.0
+	)
+	pickup.pop_from_chest(chest_local_position + Vector2(0.0, -8.0), landing_position)
 
-	var is_healing_room := floor_definition.healing_room_index == room_index
-	pickup.visible = is_healing_room
-	var collision := pickup.get_node_or_null("CollisionShape2D") as CollisionShape2D
-	if collision != null:
-		collision.set_deferred("disabled", not is_healing_room)
-	if not is_healing_room:
-		return
-	pickup.position = Vector2(640.0, 540.0)
-	pickup.collected.connect(_on_potion_collected)
+
+func _spawn_gold_scrap_drops(drop_origin: Vector2, enemy_type: String) -> void:
+	var drop_parent := get_node_or_null("Drops") as Node2D
+	if drop_parent == null:
+		drop_parent = self
+	var coin_count := PREVIOUS_SELF_SCRAP_DROPS if enemy_type == "previous_self" else 1
+	for coin_index in range(coin_count):
+		var drop := GOLD_SCRAP_SCENE.instantiate() as GoldScrapPickup
+		if drop == null:
+			continue
+		drop.name = "GoldScrapDrop%02d" % (drop_parent.get_child_count() + 1)
+		drop.collected.connect(_on_gold_scrap_collected)
+		drop_parent.add_child(drop)
+		var angle := (TAU * float(coin_index) / float(maxi(1, coin_count))) + float(layout_seed + drop_parent.get_child_count()) * 0.7
+		var scatter_speed := 72.0 if coin_count > 1 else 46.0
+		var scatter_velocity := Vector2(cos(angle), sin(angle)) * scatter_speed
+		drop.launch_drop(drop_origin, scatter_velocity, ORDINARY_ENEMY_SCRAP_VALUE, player)
+
+
+func _on_gold_scrap_collected(amount: int, _pickup_position: Vector2) -> void:
+	scrap_collected.emit(amount)
 
 
 func _on_potion_collected(stack_count: int) -> void:
@@ -442,11 +630,13 @@ func _on_boss_health_changed(boss_name: String, current: int, maximum: int) -> v
 
 func _on_boss_defeated(boss_id: StringName) -> void:
 	boss_defeated.emit(boss_id)
-	_on_enemy_defeated(String(boss_id))
+	_on_enemy_defeated(String(boss_id), null)
 
 
-func _on_enemy_defeated(_enemy_type: String) -> void:
+func _on_enemy_defeated(enemy_type: String, defeated_enemy: Node2D = null) -> void:
 	(get_node("/root/AudioManager") as GameAudioManager).play_sfx("enemy_down")
+	if defeated_enemy != null and is_instance_valid(defeated_enemy):
+		_spawn_gold_scrap_drops(defeated_enemy.position, enemy_type)
 	_remaining_enemies = maxi(0, _remaining_enemies - 1)
 	if _remaining_enemies == 0:
 		_unlock_exit()
@@ -460,6 +650,7 @@ func _unlock_exit() -> void:
 	_set_exit_door_state(true)
 	if is_instance_valid(_exit_gate):
 		_exit_gate.queue_free()
+	_spawn_room_clear_chest()
 	room_cleared.emit(floor_definition.floor_number, room_index + 1)
 	var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
 	if audio_manager != null:
@@ -490,19 +681,30 @@ func _on_exit_body_entered(body: Node2D) -> void:
 
 func _build_room_geometry() -> void:
 	_exit_gate = _world_geometry.get_node("LockedExit") as StaticBody2D
+	if _exit_gate != null:
+		_exit_gate.position = Vector2(ROOM_SIZE.x * 0.5, 54.0)
+	_build_irregular_boundary()
+	_create_room_wall_art()
 
-	if floor_definition.boss_id != &"" and room_index == floor_definition.room_count - 1:
+	var is_boss_room := floor_definition.boss_id != &"" and room_index == floor_definition.room_count - 1
+	if is_boss_room:
 		var boss_exit_door := _world_geometry.get_node_or_null("ExitDoor") as Sprite2D
 		if boss_exit_door != null:
 			boss_exit_door.visible = false
+		_hide_all_obstacles()
 		_create_boss_room_entrance()
 		return
-	_create_room_wall_art()
+
 	_create_exit_door()
 	_create_wall_torches()
-	_layout_index = posmod(layout_seed, ROOM_OBSTACLE_LAYOUTS.size())
-	var layout: Array = ROOM_OBSTACLE_LAYOUTS[_layout_index]
+	var floor_layouts: Array = _map_profile.get("layouts", ROOM_OBSTACLE_LAYOUTS) as Array
+	if floor_layouts.is_empty():
+		floor_layouts = ROOM_OBSTACLE_LAYOUTS
+	_layout_index = posmod(layout_seed, floor_layouts.size())
+	var layout: Array = floor_layouts[_layout_index]
+	var floor_obstacle_textures := FloorMapProfiles.get_obstacle_textures(floor_definition.floor_number)
 	var obstacle_container := _world_geometry.get_node("Obstacles") as Node2D
+	_obstacle_rects.clear()
 	for obstacle_index in obstacle_container.get_child_count():
 		var obstacle := obstacle_container.get_child(obstacle_index) as StaticBody2D
 		var collision := obstacle.get_node("CollisionShape2D") as CollisionShape2D
@@ -512,29 +714,94 @@ func _build_room_geometry() -> void:
 		if prop != null:
 			prop.visible = is_active
 		if is_active:
-			var bounds: Rect2 = layout[obstacle_index]
+			var entry: Variant = layout[obstacle_index]
+			var bounds: Rect2
+			var variant_index := obstacle_index % maxi(1, floor_obstacle_textures.size())
+			if typeof(entry) == TYPE_DICTIONARY:
+				bounds = (entry as Dictionary).get("rect", Rect2(640.0, 360.0, 96.0, 38.0)) as Rect2
+				variant_index = int((entry as Dictionary).get("variant", variant_index))
+			else:
+				bounds = entry as Rect2
 			obstacle.position = bounds.position + bounds.size * 0.5
+			if collision.shape is RectangleShape2D:
+				var rect_shape := (collision.shape as RectangleShape2D).duplicate() as RectangleShape2D
+				rect_shape.size = Vector2(bounds.size.x, maxf(38.0, bounds.size.y))
+				collision.shape = rect_shape
 			collision.position = Vector2(0.0, bounds.size.y * 0.65)
 			_obstacle_rects.append(bounds)
-			var active_prop := obstacle.get_node_or_null("SuppliedDungeonProp") as Sprite2D
-			if active_prop == null:
+			if prop == null:
 				push_error("The dungeon room scene is missing a static SuppliedDungeonProp node.")
 				continue
-			if _prop_texture == null:
-				_prop_texture = AtlasTexture.new()
-				_prop_texture.atlas = PROP_SHEET
-				_prop_texture.region = Rect2(276.0, 430.0, 226.0, 254.0)
-			active_prop.texture = _prop_texture
-			active_prop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-			active_prop.scale = Vector2(0.52, 0.52)
-			active_prop.position = Vector2(0.0, -30.0)
-			active_prop.z_index = 2
-			active_prop.visible = true
+			if not floor_obstacle_textures.is_empty():
+				prop.texture = floor_obstacle_textures[posmod(variant_index, floor_obstacle_textures.size())] as Texture2D
+			else:
+				if _prop_texture == null:
+					_prop_texture = AtlasTexture.new()
+					_prop_texture.atlas = PROP_SHEET
+					_prop_texture.region = Rect2(276.0, 430.0, 226.0, 254.0)
+				prop.texture = _prop_texture
+			prop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+			prop.scale = Vector2(0.56, 0.56)
+			prop.position = Vector2(0.0, -34.0)
+			prop.z_index = 2
+			prop.visible = true
+
+
+func _hide_all_obstacles() -> void:
+	_obstacle_rects.clear()
+	var obstacle_container := _world_geometry.get_node_or_null("Obstacles") as Node2D
+	if obstacle_container == null:
+		return
+	for obstacle_node in obstacle_container.get_children():
+		var obstacle := obstacle_node as StaticBody2D
+		if obstacle == null:
+			continue
+		var collision := obstacle.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if collision != null:
+			collision.set_deferred("disabled", true)
+		var prop := obstacle.get_node_or_null("SuppliedDungeonProp") as Sprite2D
+		if prop != null:
+			prop.visible = false
+
+
+func _build_irregular_boundary() -> void:
+	var boundary_body := _world_geometry.get_node_or_null("IrregularBoundary") as StaticBody2D
+	if boundary_body == null:
+		boundary_body = StaticBody2D.new()
+		boundary_body.name = "IrregularBoundary"
+		boundary_body.collision_layer = 4
+		boundary_body.collision_mask = 0
+		_world_geometry.add_child(boundary_body)
+	for child in boundary_body.get_children():
+		boundary_body.remove_child(child)
+		child.queue_free()
+	if _playable_polygon.size() < 3:
+		return
+	const WALL_THICKNESS := 32.0
+	var vertex_count := _playable_polygon.size()
+	for i in range(vertex_count):
+		var a := _playable_polygon[i]
+		var b := _playable_polygon[(i + 1) % vertex_count]
+		if FloorMapProfiles.is_exit_edge(a, b):
+			continue
+		var edge := b - a
+		var length := edge.length()
+		if length < 1.0:
+			continue
+		# Clockwise polygon in screen space (y-down): outward normal is (edge.y, -edge.x) / length
+		var outward := Vector2(edge.y / length, -edge.x / length)
+		var wall_collider := CollisionShape2D.new()
+		wall_collider.name = "EdgeWall%02d" % (i + 1)
+		var shape := RectangleShape2D.new()
+		shape.size = Vector2(length + 18.0, WALL_THICKNESS)
+		wall_collider.shape = shape
+		wall_collider.position = (a + b) * 0.5 + outward * (WALL_THICKNESS * 0.5)
+		wall_collider.rotation = edge.angle()
+		boundary_body.add_child(wall_collider)
 
 
 func _create_room_wall_art() -> void:
 	var is_deep_dungeon := floor_definition.floor_number >= 5
-	var atlas := DEEP_WALL_ATLAS if is_deep_dungeon else UPPER_WALL_ATLAS
 	var walls := _world_geometry.get_node_or_null("SuppliedWalls") as Node2D
 	if walls == null:
 		push_error("The dungeon room scene is missing its static SuppliedWalls node.")
@@ -556,7 +823,8 @@ func _create_room_wall_art() -> void:
 				_upper_wall_texture.region = WALL_TILE_REGION
 			wall.texture = _upper_wall_texture
 		wall.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		wall.visible = true
+		# Irregular floor maps render textured pixel-art walls along their non-box silhouette
+		wall.visible = false
 
 
 func _create_wall_tile(atlas: Texture2D, tile_position: Vector2, tile_rotation: float = 0.0) -> Sprite2D:
@@ -652,6 +920,10 @@ func _spawn_door_state_effect(is_open: bool) -> void:
 
 
 func _create_wall_torches() -> void:
+	var torch_positions: Array = _map_profile.get(
+		"torch_positions",
+		[Vector2(96.0, 210.0), Vector2(ROOM_SIZE.x - 96.0, 210.0)]
+	) as Array
 	for torch_index in 2:
 		var torch_name := "WallTorch%d" % (torch_index + 1)
 		var torch := _world_geometry.get_node_or_null(torch_name) as Sprite2D
@@ -664,7 +936,10 @@ func _create_wall_torches() -> void:
 			_wall_torch_texture.region = WALL_TORCH_REGION
 		torch.texture = _wall_torch_texture
 		torch.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-		torch.position = Vector2(96.0 if torch_index == 0 else ROOM_SIZE.x - 96.0, 210.0)
+		if torch_index < torch_positions.size():
+			torch.position = torch_positions[torch_index] as Vector2
+		else:
+			torch.position = Vector2(96.0 if torch_index == 0 else ROOM_SIZE.x - 96.0, 210.0)
 		torch.scale = Vector2(0.32, 0.32)
 		torch.flip_h = torch_index == 1
 		torch.z_index = 1
@@ -694,8 +969,18 @@ func _configure_floor_layer() -> void:
 			)
 			floor_layer.set_cell(Vector2i(x, y), 0, atlas_coords)
 
-	var is_boss_room := floor_definition.boss_id != &"" and room_index == floor_definition.room_count - 1
-	floor_layer.visible = not is_boss_room
+	var map_backdrop := get_node_or_null("MapBackdrop") as Sprite2D
+	if map_backdrop != null:
+		map_backdrop.texture = FloorMapProfiles.get_map_texture(floor_definition.floor_number)
+		map_backdrop.position = Vector2.ZERO
+		map_backdrop.centered = false
+		map_backdrop.z_index = 0
+		map_backdrop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		map_backdrop.visible = true
+		floor_layer.visible = false
+	else:
+		var is_boss_room := floor_definition.boss_id != &"" and room_index == floor_definition.room_count - 1
+		floor_layer.visible = not is_boss_room
 
 
 static func _get_floor_tile_set(is_deep_dungeon: bool) -> TileSet:
@@ -721,6 +1006,9 @@ static func _get_floor_tile_set(is_deep_dungeon: bool) -> TileSet:
 
 func _draw() -> void:
 	if floor_definition == null:
+		return
+	var map_backdrop := get_node_or_null("MapBackdrop") as Sprite2D
+	if map_backdrop != null and map_backdrop.visible:
 		return
 	var is_boss_room := floor_definition.boss_id != &"" and room_index == floor_definition.room_count - 1
 	if is_boss_room:

@@ -36,6 +36,8 @@ const EFFECT_PATHS: Dictionary = {
 	"weapon_switch": "res://assets/audio/weapon_switch.wav",
 	"boss_entrance": "res://assets/audio/boss_entrance.wav",
 	"boss_attack": "res://assets/audio/boss_attack.wav",
+	"floor_descent": "res://assets/audio/floor_descent.wav",
+	"boss_descent": "res://assets/audio/boss_descent.wav",
 	"upgrade_purchase": "res://assets/audio/upgrade_purchase.wav",
 	"hazard": "res://assets/audio/hazard_warning.wav",
 	"victory": "res://assets/audio/victory.wav",
@@ -49,6 +51,9 @@ const EFFECT_PATHS: Dictionary = {
 	"skill_spinning_blade": "res://assets/audio/skill_spinning_blade.wav",
 	"skill_ground_impact": "res://assets/audio/skill_ground_impact.wav",
 	"skill_shadow_impact": "res://assets/audio/skill_shadow_impact.wav",
+	"chest_spawn": "res://assets/audio/chest_spawn.wav",
+	"chest_open": "res://assets/audio/chest_open.wav",
+	"scrap_pickup": "res://assets/audio/scrap_pickup.wav",
 }
 const SFX_CHANNEL_COUNT := 8
 const GENERATED_SAMPLE_RATE := 22050
@@ -237,10 +242,30 @@ func _create_generated_wave(effect_name: String, loop: bool = false) -> AudioStr
 			start_frequency = 105.0
 			end_frequency = 315.0
 			duration = 0.46
+		"floor_descent":
+			start_frequency = 148.0
+			end_frequency = 64.0
+			duration = 0.85
+		"boss_descent":
+			start_frequency = 92.0
+			end_frequency = 44.0
+			duration = 1.25
 		"upgrade_purchase":
 			start_frequency = 500.0
 			end_frequency = 920.0
 			duration = 0.32
+		"chest_spawn":
+			start_frequency = 260.0
+			end_frequency = 580.0
+			duration = 0.36
+		"chest_open":
+			start_frequency = 420.0
+			end_frequency = 980.0
+			duration = 0.42
+		"scrap_pickup":
+			start_frequency = 720.0
+			end_frequency = 1240.0
+			duration = 0.14
 		"hazard":
 			start_frequency = 440.0
 			end_frequency = 220.0

@@ -5,7 +5,6 @@ signal run_finished(completed: bool, reward: int, total_points: int, recorded_ec
 signal progression_changed
 
 const SAVE_PATH := "user://dead_player_walking.cfg"
-const MAX_ECHO_RECORDS := 3
 const MAX_PROFILE_NAME_LENGTH := 20
 const LEGACY_PROFILE_NAME := "Survivor"
 const FLOOR_CLEAR_REWARD := 30
@@ -60,16 +59,12 @@ func _ready() -> void:
 
 
 func get_player_stats() -> Dictionary:
-	var total_upgrade_levels := 0
-	for level in upgrade_levels.values():
-		total_upgrade_levels += int(level)
 	return {
 		"max_health": 100 + int(upgrade_levels["health"]) * 10,
 		"attack_damage": 10 + int(upgrade_levels["damage"]) * 2,
 		"move_speed": 200.0 + int(upgrade_levels["speed"]) * 10.0,
 		"sword_damage_multiplier": 1.0 + int(upgrade_levels["dungeon_edge"]) * 0.12,
 		"crossbow_damage_multiplier": 1.0 + int(upgrade_levels["warden_crossbow"]) * 0.12,
-		"mob_stat_multiplier": pow(1.003, float(total_upgrade_levels)),
 	}
 
 
@@ -93,6 +88,21 @@ func get_profiles() -> Array[String]:
 				names.append(username)
 	names.sort()
 	return names
+
+
+func get_profile_summary(username: String) -> Dictionary:
+	var profile_key := _profile_key(username)
+	if not _profiles.has(profile_key):
+		return {}
+	var profile: Dictionary = _profiles[profile_key] as Dictionary
+	var echoes: Variant = profile.get("echoes", [])
+	var echo_count: int = (echoes as Array).size() if typeof(echoes) == TYPE_ARRAY else 0
+	return {
+		"username": str(profile.get("username", username)),
+		"attempts": int(profile.get("attempts", 0)),
+		"points": int(profile.get("points", 0)),
+		"echo_count": echo_count,
+	}
 
 
 func mark_entry_tutorial_completed() -> bool:
@@ -227,6 +237,17 @@ func begin_run() -> int:
 	return attempts
 
 
+func award_scrap(amount: int) -> int:
+	if not run_active or amount <= 0:
+		return 0
+	var safe_amount := maxi(0, amount)
+	_run_reward += safe_amount
+	points += safe_amount
+	_save_progress()
+	progression_changed.emit()
+	return safe_amount
+
+
 func award_floor_clear(floor_number: int) -> int:
 	if not run_active:
 		push_warning("A floor reward was requested while no run was active.")
@@ -266,8 +287,6 @@ func finish_run(completed: bool, run_record: Dictionary) -> void:
 		var safe_record := _sanitize_record(run_record)
 		if not safe_record.is_empty():
 			echo_records.append(safe_record)
-			while echo_records.size() > MAX_ECHO_RECORDS:
-				echo_records.pop_front()
 			recorded_echo = true
 
 	_save_progress()
@@ -394,8 +413,6 @@ func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
 			var record := _sanitize_loaded_record(item)
 			if not record.is_empty():
 				safe_echoes.append(record)
-			if safe_echoes.size() >= MAX_ECHO_RECORDS:
-				break
 	var saved_tutorial_state: Variant = source.get("entry_tutorial_completed", false)
 
 	return {

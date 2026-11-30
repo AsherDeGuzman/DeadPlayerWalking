@@ -6,10 +6,14 @@ The project keeps the existing scene and script layout because its reusable acto
 ASSETS/
 |-- BOSS ASSETS/
 |-- DUNGEON ENVIRONMENT ASSETS/
+|-- FLOOR CUTSCENE ASSETS/
+|-- FLOOR MAP ASSETS/
+|-- FLOOR OBSTACLE ASSETS/
 |-- Floor 5 Reveal Cutscenes/
 |-- ORDINARY ENEMY ASSETS/
 |-- PICKUPS AND GAMEPLAY ASSETS/
 |-- PLAYER ASSETS/
+|-- SKILL ASSETS/
 |-- UI ASSETS/
 |-- VISUAL EFFECTS ASSETS/
 `-- WEAPON ASSETS/
@@ -37,7 +41,7 @@ tests/
 - `scenes/core/level01.tscn` is the run's gameplay composition: player, HUD, room container, and an editor-visible preview room.
 - `scenes/actors/` contains the reusable player, ordinary enemy, and previous-self scenes. The player scene authors its healing-use effect.
 - `scenes/dungeon/` contains the reusable room, healing pickup, boss, and authored grave-marker scenes. The room authors the potion collection effect; the boss authors separate beam, target-circle, and sweep-cone telegraphs.
-- `DungeonRoom` uses a `FloorLayer` `TileMapLayer` for its deterministic upper/deep dungeon floor atlas, supplied locked/open door states and wall torches; boss rooms keep their dedicated arena background.
+- `DungeonRoom` pairs each floor with its cutscene-aligned irregular map silhouette from `scripts/dungeon/floor_map_profiles.gd`, rendering bespoke irregular map art from `ASSETS/FLOOR MAP ASSETS/`, building 1:1 non-box polygon perimeter collisions in `WorldGeometry/IrregularBoundary`, and placing floor-themed obstacles from `ASSETS/FLOOR OBSTACLE ASSETS/`.
 - `scenes/dungeon/room.tscn` exposes six ordinary-enemy slots, a boss slot, three PreviousSelf slots, and three grave slots in the saved Scene Dock tree. Room logic configures these placeholders rather than dynamically creating echo/grave nodes.
 - `scenes/actors/player.tscn` authors the crossbow reload progress bar shown beside the player; mob archer scenes do not contain this indicator.
 - `scenes/actors/previous_self.tscn` keeps the supplied PreviousSelf character artwork, which is enlarged and animated by its movement script.
@@ -45,7 +49,7 @@ tests/
 - `RunManager` persists each death's floor, room, and room-local position so a later run places that PreviousSelf at its grave site instead of a fixed floor.
 - `resources/enemies/` configures the deterministic skeleton, aggressive-creature, and ranged-archer archetypes and their combat tuning.
 - `scenes/projectiles/` contains the independent crossbow projectile scene.
-- `scenes/ui/` contains the HUD CanvasLayer and its `UI > Screen` grouping, including the authored animated floor-transition subtree.
+- `scenes/ui/` contains the HUD CanvasLayer and its `UI > Screen` grouping, including the authored `FloorTransition` (`FloorCutsceneController`) cutscene subtree driven by `scripts/ui/floor_cutscene.gd` and the bespoke per-floor illustrations in `ASSETS/FLOOR CUTSCENE ASSETS/`, atmospheric ember overlay in `ASSETS/VISUAL EFFECTS ASSETS/`, and gothic floor crest in `ASSETS/UI ASSETS/`.
 - `scripts/` separates player, enemy, run, room, weapon, audio, HUD, and touch-control behavior.
 - `resources/dungeon/`, `resources/enemies/`, and `resources/weapons/` hold configurable floor, enemy, and weapon data.
 - `tests/smoke_test.gd` is the integration test for the playable run.

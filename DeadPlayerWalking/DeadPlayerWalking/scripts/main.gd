@@ -59,6 +59,7 @@ const TUTORIAL_STEPS := [
 @onready var _tutorial_pointer_head: Polygon2D = $TutorialLayer/TutorialRoot/TutorialPanel/PointerHead
 @onready var _tutorial_card: Control = $TutorialLayer/TutorialRoot/TutorialPanel/Card
 @onready var _tutorial_step_counter: Label = $TutorialLayer/TutorialRoot/TutorialPanel/Card/StepCounter
+@onready var _tutorial_step_progress: HBoxContainer = $TutorialLayer/TutorialRoot/TutorialPanel/Card/StepProgress
 @onready var _tutorial_target_title: Label = $TutorialLayer/TutorialRoot/TutorialPanel/Card/TargetTitle
 @onready var _tutorial_description: Label = $TutorialLayer/TutorialRoot/TutorialPanel/Card/Description
 @onready var _tutorial_back_button: Button = $TutorialLayer/TutorialRoot/TutorialPanel/Card/BackToMenu
@@ -66,6 +67,7 @@ const TUTORIAL_STEPS := [
 @onready var _profile_root: Control = $ProfileLayer/ProfileRoot
 @onready var _profile_button: Button = $TutorialLayer/TutorialRoot/ProfileButton
 @onready var _profile_selector: OptionButton = $ProfileLayer/ProfileRoot/Card/SavedProfiles
+@onready var _profile_summary_label: Label = $ProfileLayer/ProfileRoot/Card/ProfileSummaryPanel/ProfileSummary
 @onready var _profile_continue_button: Button = $ProfileLayer/ProfileRoot/Card/ContinueProfile
 @onready var _profile_username: LineEdit = $ProfileLayer/ProfileRoot/Card/UsernameInput
 @onready var _profile_create_button: Button = $ProfileLayer/ProfileRoot/Card/CreateProfile
@@ -89,10 +91,13 @@ var _settings_from_pause := false
 var _tutorial_step := 0
 var _tutorial_demo_active := false
 var _tutorial_required_for_this_entry := false
+var _tutorial_pips: Array[ColorRect] = []
 var _last_outcome_text := ""
 var _last_reward := 0
 var _last_echo_recorded := false
 var _return_to_menu_after_abandon := false
+var _music_percent_label: Label
+var _sfx_percent_label: Label
 
 
 func _ready() -> void:
@@ -114,9 +119,26 @@ func _ready() -> void:
 	_profile_delete_cancel_button.pressed.connect(_cancel_profile_delete)
 	_profile_delete_confirm_button.pressed.connect(_confirm_profile_delete)
 	_profile_username.text_submitted.connect(_on_profile_name_submitted)
+	_profile_selector.item_selected.connect(_on_profile_option_selected)
+	_build_tutorial_progress_pips()
 	get_viewport().size_changed.connect(_refresh_responsive_layout)
 	_show_profile_screen()
 	_refresh_responsive_layout()
+
+
+func _build_tutorial_progress_pips() -> void:
+	if _tutorial_step_progress == null:
+		return
+	_clear_control_children(_tutorial_step_progress)
+	_tutorial_pips.clear()
+	for _i in TUTORIAL_STEPS.size():
+		var pip := ColorRect.new()
+		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		pip.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		pip.color = Color("2b1822")
+		pip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_tutorial_step_progress.add_child(pip)
+		_tutorial_pips.append(pip)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -254,6 +276,16 @@ func show_title_screen() -> void:
 			Vector2(4.0, button.size.y),
 			Color("ff405a")
 		)
+		var chevron := _add_label(
+			button,
+			"›",
+			Vector2(button.size.x - 42.0, 0.0),
+			Vector2(26.0, button.size.y),
+			24,
+			Color("ff6574") if index == 0 else Color("7c5b66"),
+			HORIZONTAL_ALIGNMENT_CENTER
+		)
+		chevron.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
 func _begin_run() -> void:
@@ -337,6 +369,8 @@ func _connect_stage_signals() -> void:
 		_stage.level_finished.connect(_on_level_finished)
 	if not _stage.floor_cleared.is_connected(_on_stage_floor_cleared):
 		_stage.floor_cleared.connect(_on_stage_floor_cleared)
+	if not _stage.scrap_collected.is_connected(_on_stage_scrap_collected):
+		_stage.scrap_collected.connect(_on_stage_scrap_collected)
 	if not _stage.choice_requested.is_connected(_on_choice_requested):
 		_stage.choice_requested.connect(_on_choice_requested)
 	if not _stage.pause_requested.is_connected(_toggle_pause):
@@ -353,6 +387,13 @@ func _on_stage_floor_cleared(floor_number: int) -> void:
 		return
 	_stage.set_points_total(_run_manager.points)
 	_stage.show_floor_reward(floor_number, reward)
+
+
+func _on_stage_scrap_collected(amount: int) -> void:
+	var awarded := _run_manager.award_scrap(amount)
+	if awarded <= 0 or _stage == null:
+		return
+	_stage.set_points_total(_run_manager.points)
 
 
 func _on_run_finished(completed: bool, reward: int, total_points: int, recorded_echo: bool) -> void:
@@ -383,34 +424,70 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 
 	var workshop_panel := _make_panel(_screen_root, Vector2(68, 34), Vector2(1144, 650))
 	var workshop_content := _panel_content(workshop_panel)
+	_add_color_rect(workshop_content, "TopAccent", Vector2.ZERO, Vector2(1128, 3), Color("ff405a") if (not between_runs or _last_outcome_text != "LEVEL COMPLETE") else Color("58c499"))
 	if between_runs:
-		_add_label(workshop_content, "RUN SUMMARY  /  %02d" % int(_run_manager.get_progress_snapshot()["attempts"]), Vector2(34, 48), Vector2(390, 28), 14, Color("e3b57f"))
-		var outcome_title := "FACILITY CLEARED" if _last_outcome_text == "LEVEL COMPLETE" else "SURVIVOR LOST"
-		var outcome_detail := "OBJECTIVE REACHED  /  +%d SCRAP" % reward if _last_outcome_text == "LEVEL COMPLETE" else "HEALTH DEPLETED  /  +%d SCRAP" % reward
-		var outcome_color := Color("b9e2c6") if _last_outcome_text == "LEVEL COMPLETE" else Color("eeaaa1")
-		_add_label(workshop_content, outcome_title, Vector2(30, 100), Vector2(390, 68), 36, outcome_color)
-		_add_label(workshop_content, outcome_detail, Vector2(34, 186), Vector2(390, 42), 14, Color("d5b887"))
+		var is_victory := _last_outcome_text == "LEVEL COMPLETE"
+		var accent_color := Color("58c499") if is_victory else Color("ff4c64")
+		_add_label(workshop_content, "RUN SUMMARY  /  ATTEMPT %02d" % int(_run_manager.get_progress_snapshot()["attempts"]), Vector2(34, 38), Vector2(390, 26), 13, Color("e3b57f"))
+		var outcome_title := "FACILITY CLEARED" if is_victory else "SURVIVOR LOST"
+		var outcome_detail := "OBJECTIVE REACHED  /  +%d SCRAP" % reward if is_victory else "HEALTH DEPLETED  /  +%d SCRAP" % reward
+		var outcome_color := Color("b9e2c6") if is_victory else Color("eeaaa1")
+		_add_label(workshop_content, outcome_title, Vector2(32, 74), Vector2(396, 60), 36, outcome_color)
+		_add_color_rect(workshop_content, "OutcomeRule", Vector2(34, 140), Vector2(72, 3), accent_color)
+		_add_label(workshop_content, outcome_detail, Vector2(34, 158), Vector2(390, 32), 14, Color("f0d39a"))
+
+		var summary_box := PanelContainer.new()
+		summary_box.position = Vector2(34, 206)
+		summary_box.size = Vector2(382, 134)
+		var summary_style := StyleBoxFlat.new()
+		summary_style.bg_color = Color(0.055, 0.032, 0.048, 0.95)
+		summary_style.border_color = accent_color.darkened(0.45)
+		summary_style.set_border_width_all(1)
+		summary_style.set_corner_radius_all(3)
+		summary_box.add_theme_stylebox_override("panel", summary_style)
+		workshop_content.add_child(summary_box)
+		var summary_content := _panel_content(summary_box)
 		_add_label(
-			workshop_content,
+			summary_content,
+			"ECHO STATUS",
+			Vector2(16, 12),
+			Vector2(348, 20),
+			11,
+			Color("a89098")
+		)
+		_add_label(
+			summary_content,
+			"PREVIOUS SELF RECORDED" if recorded_echo else "NO NEW ECHO RECORDED",
+			Vector2(16, 32),
+			Vector2(348, 26),
+			14,
+			Color("ff788a") if recorded_echo else Color("9cd8b8")
+		)
+		_add_color_rect(summary_content, "SummarySep", Vector2(16, 66), Vector2(348, 1), Color("36222c"))
+		_add_label(
+			summary_content,
 			"%s   ·   %d TOTAL SCRAP" % ["PREVIOUS SELF RECORDED" if recorded_echo else "NO NEW ECHO", int(_run_manager.points)],
-			Vector2(34, 246),
-			Vector2(390, 44),
+			Vector2(16, 78),
+			Vector2(348, 36),
 			12,
-			Color("b18c9a")
+			Color("d8c0c8")
 		)
 	else:
-		_add_label(workshop_content, "BETWEEN RUNS  /  WORKSHOP", Vector2(34, 88), Vector2(390, 30), 14, Color("e3b57f"))
-		_add_label(workshop_content, "PERMANENT\nUPGRADES", Vector2(30, 140), Vector2(390, 150), 54, Color("f0efe2"))
-		_add_label(workshop_content, "Spend scrap now. Every purchase carries into the next attempt.", Vector2(34, 308), Vector2(376, 72), 18, Color("c5a18e"))
+		_add_label(workshop_content, "BETWEEN RUNS  /  WORKSHOP", Vector2(34, 62), Vector2(390, 28), 13, Color("e3b57f"))
+		_add_label(workshop_content, "PERMANENT\nUPGRADES", Vector2(32, 102), Vector2(390, 140), 52, Color("f0efe2"))
+		_add_color_rect(workshop_content, "WorkshopRule", Vector2(34, 250), Vector2(72, 3), Color("ff405a"))
+		_add_label(workshop_content, "Spend scrap now. Every purchase permanently strengthens all future descents.", Vector2(34, 272), Vector2(378, 72), 16, Color("c5a18e"))
 
-	var card := _make_panel(workshop_content, Vector2(464, 34), Vector2(654, 584))
+	var card := _make_panel(workshop_content, Vector2(456, 26), Vector2(656, 586))
 	card.name = "UpgradeCard"
 	var card_content := _panel_content(card)
 
 	var snapshot: Dictionary = _run_manager.get_progress_snapshot()
 	var points := int(snapshot["points"])
-	_add_label(card_content, "AVAILABLE SCRAP", Vector2(26, 14), Vector2(240, 26), 12, Color("e3b57f"))
-	_add_label(card_content, "%d" % points, Vector2(26, 43), Vector2(280, 46), 34, Color("f0d39a"))
+	_add_label(card_content, "AVAILABLE SCRAP", Vector2(24, 10), Vector2(220, 22), 11, Color("e3b57f"))
+	_add_label(card_content, "%d" % points, Vector2(24, 34), Vector2(240, 44), 34, Color("ffd28d"))
+	_add_label(card_content, "PERMANENT STATS & ARSENAL", Vector2(280, 42), Vector2(344, 26), 11, Color("9a868e"), HORIZONTAL_ALIGNMENT_RIGHT)
+	_add_color_rect(card_content, "CardHeaderRule", Vector2(22, 86), Vector2(604, 1), Color("3c2430"))
 
 	var upgrades: Dictionary = snapshot["upgrades"]
 	var stats: Dictionary = _run_manager.get_player_stats()
@@ -438,6 +515,29 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 		var definition: Dictionary = PersistentRunManager.UPGRADE_DEFINITIONS[upgrade_id]
 		var level := int(upgrades[upgrade_id])
 		var maximum_level := int(PersistentRunManager.UPGRADE_MAX_LEVELS[upgrade_id])
+		var price := int(_run_manager.get_upgrade_cost(upgrade_id))
+		var maxed := _run_manager.is_upgrade_maxed(upgrade_id)
+		var can_afford := not maxed and points >= price
+
+		var row_bg := Panel.new()
+		row_bg.position = Vector2(14.0, row_y - 4.0)
+		row_bg.size = Vector2(616.0, 80.0)
+		row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var row_style := StyleBoxFlat.new()
+		row_style.bg_color = Color(0.048, 0.030, 0.044, 0.92) if can_afford else Color(0.032, 0.022, 0.032, 0.85)
+		row_style.border_color = Color("5e3442") if can_afford else Color("2c1e26")
+		row_style.set_border_width_all(1)
+		row_style.set_corner_radius_all(3)
+		row_bg.add_theme_stylebox_override("panel", row_style)
+		card_content.add_child(row_bg)
+
+		var icon_frame := ColorRect.new()
+		icon_frame.position = Vector2(20.0, row_y + 13.0)
+		icon_frame.size = Vector2(52.0, 52.0)
+		icon_frame.color = Color("191019")
+		icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_content.add_child(icon_frame)
+
 		var upgrade_icon := TextureRect.new()
 		upgrade_icon.name = "%sIcon" % upgrade_id
 		var icon_texture := AtlasTexture.new()
@@ -451,36 +551,60 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 		upgrade_icon.position = Vector2(22.0, row_y + 15.0)
 		card_content.add_child(upgrade_icon)
 		upgrade_icon.size = Vector2(48.0, 48.0)
+
 		_add_label(
 			card_content,
 			"%s  /  %02d OF %02d" % [definition["name"], level, maximum_level],
 			Vector2(82, row_y),
-			Vector2(368, 24),
+			Vector2(364, 22),
 			13,
-			Color("e3e7d8")
+			Color("f0f0e4") if can_afford else Color("cdc7c4")
 		)
-		_add_label(card_content, row["detail"], Vector2(82, row_y + 24), Vector2(368, 22), 11, Color("bcb0ad"))
-		_add_label(card_content, str(definition["description"]), Vector2(82, row_y + 48), Vector2(368, 20), 10, Color("a89a9e"))
-		var price := int(_run_manager.get_upgrade_cost(upgrade_id))
-		var maxed := _run_manager.is_upgrade_maxed(upgrade_id)
+		_add_label(card_content, row["detail"], Vector2(82, row_y + 22), Vector2(364, 20), 11, Color("d4c0b8"))
+		_add_label(card_content, str(definition["description"]), Vector2(82, row_y + 42), Vector2(364, 18), 10, Color("9e8e94"))
+
+		# Visual progress bar for upgrade tier
+		var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(82.0, row_y + 64.0), Vector2(356.0, 5.0), Color("1d121a"))
+		var bar_ratio := clampf(float(level) / float(maxi(1, maximum_level)), 0.0, 1.0)
+		_add_color_rect(
+			card_content,
+			"%sProgressFill" % upgrade_id,
+			bar_bg.position,
+			Vector2(bar_bg.size.x * bar_ratio, bar_bg.size.y),
+			Color("f0c46c") if maxed else Color("ff4c64")
+		)
+
 		var purchase := _add_button(
 			card_content,
 			"MAXED" if maxed else "%d  /  BUY" % price,
 			Vector2(458, row_y + 12),
-			Vector2(166, 48),
+			Vector2(160, 48),
 			Color("31544b"),
 			_buy_upgrade.bind(upgrade_id)
 		)
 		purchase.disabled = maxed or points < price
+		if maxed:
+			purchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
+			purchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
+		elif can_afford:
+			purchase.add_theme_stylebox_override("normal", _button_style(Color("19372e"), Color("4aa083"), 2))
+			purchase.add_theme_stylebox_override("hover", _button_style(Color("234d40"), Color("74d8b4"), 2))
+			purchase.add_theme_stylebox_override("pressed", _button_style(Color("142c24"), Color("4aa083"), 2))
 		row_y += row_step
 
 	if between_runs:
 		var echoes := int(snapshot["echo_count"])
-		_add_label(card_content, "HISTORY  /  %d OF 3 ECHO RECORDS" % echoes, Vector2(26, 548), Vector2(560, 24), 11, Color("b18c9a"))
-		_add_button(workshop_content, "START THE NEXT RUN", Vector2(34, 474), Vector2(370, 60), Color("315b4d"), _start_run)
+		var echo_label := "HISTORY  /  %d ECHO RECORD" % echoes if echoes == 1 else "HISTORY  /  %d ECHO RECORDS" % echoes
+		_add_label(card_content, echo_label, Vector2(24, 544), Vector2(560, 24), 11, Color("b18c9a"))
+		var next_run_btn := _add_button(workshop_content, "START THE NEXT RUN", Vector2(34, 446), Vector2(382, 58), Color("315b4d"), _start_run)
+		next_run_btn.add_theme_font_size_override("font_size", 15)
+		next_run_btn.add_theme_stylebox_override("normal", _button_style(Color("681927"), Color("f04d65"), 2))
+		next_run_btn.add_theme_stylebox_override("hover", _button_style(Color("842233"), Color("ff7a8c"), 2))
+		_add_button(workshop_content, "RETURN TO MAIN MENU", Vector2(34, 518), Vector2(382, 48), Color("181116"), show_title_screen)
 	else:
-		_add_label(card_content, "CHARACTER COSTS 20 / 25 / 20  ·  WEAPONS 30 SCRAP PER LEVEL", Vector2(26, 548), Vector2(600, 24), 10, Color("a89a9e"))
-		_add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(34, 478), Vector2(370, 56), Color("293c3d"), show_title_screen)
+		_add_label(card_content, "CHARACTER COSTS 20 / 25 / 20  ·  WEAPONS 30 SCRAP PER LEVEL", Vector2(24, 544), Vector2(600, 24), 10, Color("a89a9e"))
+		var back_btn := _add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(34, 478), Vector2(382, 56), Color("293c3d"), show_title_screen)
+		back_btn.add_theme_font_size_override("font_size", 14)
 
 
 func _buy_upgrade(upgrade_id: String) -> void:
@@ -500,21 +624,41 @@ func _show_settings(paused: bool) -> void:
 		return
 	_clear_screen()
 	_create_screen_layer(MENU_BACKGROUND_PATH)
-	var panel := _make_panel(_screen_root, Vector2(360, 116), Vector2(560, 488))
+	var panel := _make_panel(_screen_root, Vector2(360, 112), Vector2(560, 496))
 	var content := _panel_content(panel)
-	_add_label(content, "SETTINGS", Vector2(45, 35), Vector2(470, 64), 44, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
-	_add_label(content, "Adjust sound levels for this device.", Vector2(48, 106), Vector2(464, 38), 16, Color("c5a18e"), HORIZONTAL_ALIGNMENT_CENTER)
-	_build_audio_settings(content, 174.0)
-	_add_button(content, "SAVE AND RETURN", Vector2(48, 390), Vector2(464, 58), Color("315b4d"), _leave_settings)
+	_add_color_rect(content, "SettingsAccent", Vector2.ZERO, Vector2(544, 3), Color("ff405a"))
+	_add_label(content, "AUDIO  /  PREFERENCES", Vector2(48, 22), Vector2(448, 22), 12, Color("ff5366"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_label(content, "SETTINGS", Vector2(45, 44), Vector2(454, 56), 42, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_label(content, "Adjust ambience and combat sound levels for this device.", Vector2(48, 104), Vector2(448, 34), 14, Color("c5a18e"), HORIZONTAL_ALIGNMENT_CENTER)
+	_build_audio_settings(content, 164.0)
+	_add_button(content, "SAVE AND RETURN", Vector2(48, 396), Vector2(448, 56), Color("315b4d"), _leave_settings)
 
 
 func _build_audio_settings(parent: Control, top: float) -> void:
-	var left := maxf(64.0, (parent.size.x - 460.0) * 0.5)
-	_add_label(parent, "AMBIENCE", Vector2(left, top), Vector2(220, 30), 15, Color("e3e7d8"))
-	_add_label(parent, "SOUND EFFECTS", Vector2(left, top + 92.0), Vector2(260, 30), 15, Color("e3e7d8"))
+	var left := maxf(48.0, (parent.size.x - 448.0) * 0.5)
+	_add_label(parent, "AMBIENCE", Vector2(left, top), Vector2(260, 28), 14, Color("e8e3dc"))
+	_music_percent_label = _add_label(
+		parent,
+		"%d%%" % roundi(_run_manager.music_volume * 100.0),
+		Vector2(left + 328.0, top),
+		Vector2(120, 28),
+		14,
+		Color("ffd28d"),
+		HORIZONTAL_ALIGNMENT_RIGHT
+	)
+	_add_label(parent, "SOUND EFFECTS", Vector2(left, top + 92.0), Vector2(260, 28), 14, Color("e8e3dc"))
+	_sfx_percent_label = _add_label(
+		parent,
+		"%d%%" % roundi(_run_manager.sfx_volume * 100.0),
+		Vector2(left + 328.0, top + 92.0),
+		Vector2(120, 28),
+		14,
+		Color("ffd28d"),
+		HORIZONTAL_ALIGNMENT_RIGHT
+	)
 	var music_slider := _create_volume_slider(parent, "MusicVolume", Vector2(left, top + 34.0), _run_manager.music_volume)
 	var effects_slider := _create_volume_slider(parent, "SfxVolume", Vector2(left, top + 126.0), _run_manager.sfx_volume)
-	_add_label(parent, "Changes are saved on return.", Vector2(left, top + 184.0), Vector2(440, 26), 12, Color("a89a9e"))
+	_add_label(parent, "Changes apply immediately and are saved on return.", Vector2(left, top + 184.0), Vector2(448, 26), 12, Color("a89a9e"), HORIZONTAL_ALIGNMENT_CENTER)
 	music_slider.value_changed.connect(_on_music_volume_changed)
 	effects_slider.value_changed.connect(_on_sfx_volume_changed)
 
@@ -528,13 +672,29 @@ func _create_volume_slider(
 	var slider := HSlider.new()
 	slider.name = slider_name
 	slider.position = position
-	slider.size = Vector2(440, 42)
+	slider.size = Vector2(448, 40)
 	slider.min_value = 0.0
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.value = value
 	slider.tick_count = 11
 	slider.ticks_on_borders = true
+	var track_style := StyleBoxFlat.new()
+	track_style.bg_color = Color("24151e")
+	track_style.border_color = Color("4f2b36")
+	track_style.set_border_width_all(1)
+	track_style.set_corner_radius_all(3)
+	track_style.content_margin_top = 4.0
+	track_style.content_margin_bottom = 4.0
+	var fill_style := StyleBoxFlat.new()
+	fill_style.bg_color = Color("e03e56")
+	fill_style.set_corner_radius_all(3)
+	var fill_hi_style := StyleBoxFlat.new()
+	fill_hi_style.bg_color = Color("ff5c72")
+	fill_hi_style.set_corner_radius_all(3)
+	slider.add_theme_stylebox_override("slider", track_style)
+	slider.add_theme_stylebox_override("grabber_area", fill_style)
+	slider.add_theme_stylebox_override("grabber_area_highlight", fill_hi_style)
 	parent.add_child(slider)
 	return slider
 
@@ -598,20 +758,21 @@ func _add_progress_card(
 	card.add_theme_stylebox_override("panel", style)
 	_screen_root.add_child(card)
 	var content := _panel_content(card)
+	_add_color_rect(content, "%sAccent" % title, Vector2.ZERO, Vector2(dimensions.x, 2.0), Color("ff405a"))
 	var title_label := _add_label(
 		content,
 		title.to_upper(),
-		Vector2(18.0, 7.0),
-		Vector2(dimensions.x - 36.0, 24.0),
-		13,
+		Vector2(18.0, 8.0),
+		Vector2(dimensions.x - 36.0, 22.0),
+		12,
 		Color("e3b57f")
 	)
 	title_label.name = "%sTitle" % title
 	var value_label := _add_label(
 		content,
 		value,
-		Vector2(18.0, 29.0),
-		Vector2(dimensions.x - 36.0, 42.0),
+		Vector2(18.0, 30.0),
+		Vector2(dimensions.x - 36.0, 40.0),
 		34,
 		Color("f4eee8")
 	)
@@ -639,11 +800,15 @@ func _add_color_rect(
 func _on_music_volume_changed(value: float) -> void:
 	_run_manager.set_audio_volumes(value, _run_manager.sfx_volume)
 	_audio_manager.set_music_volume(value)
+	if is_instance_valid(_music_percent_label):
+		_music_percent_label.text = "%d%%" % roundi(value * 100.0)
 
 
 func _on_sfx_volume_changed(value: float) -> void:
 	_run_manager.set_audio_volumes(_run_manager.music_volume, value)
 	_audio_manager.set_sfx_volume(value)
+	if is_instance_valid(_sfx_percent_label):
+		_sfx_percent_label.text = "%d%%" % roundi(value * 100.0)
 
 
 func _leave_settings() -> void:
@@ -806,6 +971,13 @@ func _update_tutorial_step() -> void:
 		_tutorial_step + 1,
 		TUTORIAL_STEPS.size(),
 	]
+	for pip_index in range(_tutorial_pips.size()):
+		if pip_index < _tutorial_step:
+			_tutorial_pips[pip_index].color = Color("9c3044")
+		elif pip_index == _tutorial_step:
+			_tutorial_pips[pip_index].color = Color("ff4c64")
+		else:
+			_tutorial_pips[pip_index].color = Color("2b1822")
 	_tutorial_start_button.text = (
 		"START RUN" if _tutorial_step == TUTORIAL_STEPS.size() - 1 else "NEXT"
 	)
@@ -918,6 +1090,7 @@ func _refresh_profile_options() -> void:
 		_profile_selector.add_item("NO SAVED PROFILES")
 		_profile_continue_button.disabled = true
 		_profile_delete_button.disabled = true
+		_update_profile_summary(-1)
 		return
 
 	_profile_continue_button.disabled = false
@@ -928,6 +1101,37 @@ func _refresh_profile_options() -> void:
 		if profiles[index] == _run_manager.active_profile_name:
 			selected_index = index
 	_profile_selector.select(selected_index)
+	_update_profile_summary(selected_index)
+
+
+func _on_profile_option_selected(index: int) -> void:
+	_update_profile_summary(index)
+
+
+func _update_profile_summary(selected_index: int) -> void:
+	if _profile_summary_label == null:
+		return
+	var profiles := _run_manager.get_profiles()
+	if profiles.is_empty():
+		_profile_summary_label.text = "No saved profiles yet. Create a survivor below to begin."
+		return
+	if selected_index < 0 or selected_index >= _profile_selector.item_count:
+		_profile_summary_label.text = "Select a saved profile above to inspect its record."
+		return
+	var username := _profile_selector.get_item_text(selected_index)
+	var summary := _run_manager.get_profile_summary(username)
+	if summary.is_empty():
+		_profile_summary_label.text = "Select a saved profile above to inspect its record."
+		return
+	_profile_summary_label.text = (
+		"%s   ·   RUNS %02d   ·   SCRAP %d   ·   ECHOES %d"
+		% [
+			username.to_upper(),
+			int(summary["attempts"]),
+			int(summary["points"]),
+			int(summary["echo_count"]),
+		]
+	)
 
 
 func _continue_selected_profile() -> void:
@@ -1040,20 +1244,36 @@ func _show_pause_menu() -> void:
 	shade.color = Color(0.015, 0.025, 0.03, 0.88)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_root.add_child(shade)
-	var panel := _make_panel(_pause_root, Vector2(390, 158), Vector2(500, 404))
+	var panel := _make_panel(_pause_root, Vector2(360, 126), Vector2(560, 468))
 	var content := _panel_content(panel)
-	_add_label(content, "RUN PAUSED", Vector2(30, 35), Vector2(440, 64), 38, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
-	_add_label(content, "THE FACILITY IS WAITING.", Vector2(30, 104), Vector2(440, 36), 15, Color("c5a18e"), HORIZONTAL_ALIGNMENT_CENTER)
-	_add_button(content, "RESUME RUN  /  ESC", Vector2(40, 164), Vector2(420, 54), Color("315b4d"), _toggle_pause)
-	_add_button(content, "SETTINGS", Vector2(40, 228), Vector2(420, 54), Color("293c3d"), _show_settings.bind(true))
-	_add_button(content, "RETURN TO MAIN MENU", Vector2(40, 292), Vector2(420, 54), Color("67433a"), _show_abandon_confirmation)
+	_add_color_rect(content, "PauseAccent", Vector2.ZERO, Vector2(544, 3), Color("ff405a"))
+	_add_label(content, "RUN PAUSED", Vector2(32, 26), Vector2(480, 56), 38, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_label(content, "THE FACILITY IS WAITING.", Vector2(32, 82), Vector2(480, 28), 14, Color("c5a18e"), HORIZONTAL_ALIGNMENT_CENTER)
+	var resume_btn := _add_button(content, "RESUME RUN  /  ESC", Vector2(52, 132), Vector2(440, 54), Color("315b4d"), _toggle_pause)
+	resume_btn.add_theme_font_size_override("font_size", 15)
+	resume_btn.add_theme_stylebox_override("normal", _button_style(Color("19372e"), Color("4aa083"), 2))
+	resume_btn.add_theme_stylebox_override("hover", _button_style(Color("234d40"), Color("74d8b4"), 2))
+	_add_button(content, "SETTINGS", Vector2(52, 198), Vector2(440, 52), Color("293c3d"), _show_settings.bind(true))
+	var leave_btn := _add_button(content, "RETURN TO MAIN MENU", Vector2(52, 262), Vector2(440, 52), Color("67433a"), _show_abandon_confirmation)
+	leave_btn.add_theme_stylebox_override("normal", _button_style(Color("2b1218"), Color("8e3545"), 2))
+	leave_btn.add_theme_stylebox_override("hover", _button_style(Color("421720"), Color("ff5366"), 2))
 	_add_label(
 		content,
 		"Leaving ends this attempt and records a defeat.",
-		Vector2(40, 354),
-		Vector2(420, 32),
+		Vector2(42, 322),
+		Vector2(460, 26),
 		12,
 		Color("c5a18e"),
+		HORIZONTAL_ALIGNMENT_CENTER
+	)
+	_add_color_rect(content, "PauseControlsRule", Vector2(52, 360), Vector2(440, 1), Color("3c2430"))
+	_add_label(
+		content,
+		"WASD Move  ·  SPACE Attack  ·  1 / 2 / 3 Skills\nQ Swap Weapon  ·  SHIFT Dash  ·  E Potion  ·  Click Lock Target",
+		Vector2(36, 370),
+		Vector2(472, 64),
+		11,
+		Color("9e8c94"),
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 
@@ -1069,9 +1289,10 @@ func _show_pause_settings() -> void:
 	_pause_root.add_child(shade)
 	var panel := _make_panel(_pause_root, Vector2(360, 140), Vector2(560, 440))
 	var content := _panel_content(panel)
-	_add_label(content, "SETTINGS", Vector2(45, 32), Vector2(470, 64), 40, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
-	_build_audio_settings(content, 130.0)
-	_add_button(content, "BACK TO PAUSE MENU", Vector2(48, 360), Vector2(464, 54), Color("315b4d"), _leave_pause_settings)
+	_add_color_rect(content, "PauseSettingsAccent", Vector2.ZERO, Vector2(544, 3), Color("ff405a"))
+	_add_label(content, "SETTINGS", Vector2(45, 28), Vector2(454, 58), 38, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
+	_build_audio_settings(content, 118.0)
+	_add_button(content, "BACK TO PAUSE MENU", Vector2(48, 354), Vector2(448, 54), Color("315b4d"), _leave_pause_settings)
 
 
 func _leave_pause_settings() -> void:
@@ -1096,19 +1317,24 @@ func _show_abandon_confirmation() -> void:
 	dialog.add_child(shade)
 	var panel := _make_panel(dialog, Vector2(356, 188), Vector2(568, 344))
 	var content := _panel_content(panel)
-	_add_label(content, "LEAVE THIS RUN?", Vector2(24, 34), Vector2(520, 48), 28, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_color_rect(content, "AbandonAccent", Vector2.ZERO, Vector2(552, 3), Color("ff405a"))
+	_add_label(content, "LEAVE THIS RUN?", Vector2(24, 34), Vector2(504, 48), 28, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
 	var description := _add_label(
 		content,
 		"Leaving ends the attempt as a defeat.\nYou get 10 scrap and record this survivor as an echo.",
-		Vector2(52, 96),
+		Vector2(44, 96),
 		Vector2(464, 86),
 		15,
 		Color("c5a18e"),
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 	description.name = "AbandonDescription"
-	_add_button(content, "STAY IN THE DUNGEON", Vector2(46, 220), Vector2(224, 56), Color("315b4d"), _show_pause_menu)
-	_add_button(content, "LEAVE RUN", Vector2(294, 220), Vector2(224, 56), Color("67433a"), _confirm_return_to_menu)
+	var stay_btn := _add_button(content, "STAY IN THE DUNGEON", Vector2(40, 220), Vector2(224, 56), Color("315b4d"), _show_pause_menu)
+	stay_btn.add_theme_stylebox_override("normal", _button_style(Color("19372e"), Color("4aa083"), 2))
+	stay_btn.add_theme_stylebox_override("hover", _button_style(Color("234d40"), Color("74d8b4"), 2))
+	var confirm_leave_btn := _add_button(content, "LEAVE RUN", Vector2(288, 220), Vector2(224, 56), Color("67433a"), _confirm_return_to_menu)
+	confirm_leave_btn.add_theme_stylebox_override("normal", _button_style(Color("45151f"), Color("e04458"), 2))
+	confirm_leave_btn.add_theme_stylebox_override("hover", _button_style(Color("5d1b28"), Color("ff6578"), 2))
 
 
 func _confirm_return_to_menu() -> void:

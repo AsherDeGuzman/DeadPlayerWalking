@@ -1,4 +1,4 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=17 format=3]
 
 [ext_resource type="Script" path="res://scripts/dungeon/room.gd" id="1_room"]
 [ext_resource type="PackedScene" path="res://scenes/dungeon/healing_pickup.tscn" id="2_healing"]
@@ -7,6 +7,7 @@
 [ext_resource type="PackedScene" path="res://scenes/dungeon/boss.tscn" id="5_boss"]
 [ext_resource type="PackedScene" path="res://scenes/dungeon/echo_grave.tscn" id="6_echo_grave"]
 [ext_resource type="Texture2D" path="res://ASSETS/PICKUPS AND GAMEPLAY ASSETS/Asset 36 — Healing effect.png" id="7_healing_effect"]
+[ext_resource type="PackedScene" path="res://scenes/dungeon/reward_chest.tscn" id="8_reward_chest"]
 
 [sub_resource type="RectangleShape2D" id="RectangleShape_room_side"]
 size = Vector2(36, 720)
@@ -36,9 +37,18 @@ size = Vector2(124, 38)
 script = ExtResource("1_room")
 
 [node name="FloorLayer" type="TileMapLayer" parent="."]
+z_index = -1
+
+[node name="MapBackdrop" type="Sprite2D" parent="."]
 z_index = 0
+centered = false
+texture_filter = 1
 
 [node name="WorldGeometry" type="Node2D" parent="."]
+
+[node name="IrregularBoundary" type="StaticBody2D" parent="WorldGeometry"]
+collision_layer = 4
+collision_mask = 0
 
 [node name="BoundaryLeft" type="StaticBody2D" parent="WorldGeometry"]
 position = Vector2(0, 360)
@@ -404,6 +414,13 @@ editable_children = true
 position = Vector2(640, 250)
 editable_children = true
 visible = false
+
+[node name="RewardChest" parent="." instance=ExtResource("8_reward_chest")]
+position = Vector2(640, 355)
+editable_children = true
+visible = false
+
+[node name="Drops" type="Node2D" parent="."]
 
 [node name="HealingPickup" parent="." instance=ExtResource("2_healing")]
 editable_children = true

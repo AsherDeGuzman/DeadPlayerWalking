@@ -19,6 +19,12 @@ const BOSS_SKILL_NAMES := ["RIFT VOLLEY", "SIGIL BURST", "SANGUINE SWEEP"]
 const SWEEP_RANGE := 330.0
 const SWEEP_HALF_ANGLE := 0.9
 const SIGIL_BURST_RADIUS := 92.0
+const BOSS_BASE_HEALTH := 230
+const BOSS_HEALTH_PER_FLOOR := 30
+const BOSS_BASE_DAMAGE := 11
+const BOSS_DAMAGE_PER_FLOOR := 1
+const BOSS_BASE_SPEED := 90.0
+const BOSS_SPEED_PER_FLOOR := 4.0
 const BOSS_ANIMATION_LAYOUT := {
 	"idle": {
 		"y": 0.0,
@@ -102,7 +108,12 @@ func _ready() -> void:
 	set_physics_process(false)
 
 
-func configure(player: RunnerController, source_snapshot: Dictionary, final_boss: bool) -> void:
+func configure(
+	player: RunnerController,
+	_source_snapshot: Dictionary = {},
+	final_boss: bool = false,
+	floor_number: int = 10
+) -> void:
 	if player == null:
 		push_error("A dungeon boss cannot be configured without the current player.")
 		return
@@ -110,13 +121,11 @@ func configure(player: RunnerController, source_snapshot: Dictionary, final_boss
 	is_final_boss = final_boss
 	boss_id = &"hollow_warden" if is_final_boss else &"previous_self"
 	boss_name = "THE HOLLOW WARDEN" if is_final_boss else "THE PREVIOUS SELF"
-	var source_speed := clampf(float(source_snapshot.get("move_speed", 200.0)), 80.0, 400.0)
-	max_health = maxi(1, player.max_health * 5)
-	attack_damage = maxi(1, roundi(float(player.max_health) / 5.0))
-	if is_final_boss:
-		movement_speed = minf(source_speed * 0.55, 150.0)
-	else:
-		movement_speed = minf(source_speed * 0.5, 120.0)
+	var floor_steps := maxi(0, floor_number - 1)
+	max_health = maxi(1, BOSS_BASE_HEALTH + floor_steps * BOSS_HEALTH_PER_FLOOR)
+	attack_damage = maxi(1, BOSS_BASE_DAMAGE + floor_steps * BOSS_DAMAGE_PER_FLOOR)
+	var speed_cap := 150.0 if is_final_boss else 120.0
+	movement_speed = minf(BOSS_BASE_SPEED + float(floor_steps) * BOSS_SPEED_PER_FLOOR, speed_cap)
 	health = max_health
 	_windup_time = 0.0
 	_attack_cooldown = 1.0
