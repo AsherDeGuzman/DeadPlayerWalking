@@ -328,11 +328,13 @@ func _run_tests() -> void:
 	var authored_grave := load("res://scenes/dungeon/echo_grave.tscn") as PackedScene
 	var grave_probe := authored_grave.instantiate() as Node2D if authored_grave != null else null
 	var grave_sprite := grave_probe.get_node_or_null("GraveMarker") as Sprite2D if grave_probe != null else null
+	var revival_probe := grave_probe.get_node_or_null("RevivalAnimation") as AnimatedSprite2D if grave_probe != null else null
 	_expect(
 		grave_sprite != null
 		and (grave_sprite.texture as AtlasTexture).atlas.resource_path.contains("Asset 33")
-		and (grave_sprite.texture as AtlasTexture).region == Rect2(48.0, 16.0, 192.0, 400.0),
-		"Each grave marker should use the authored monument region from the supplied dungeon prop sheet."
+		and (grave_sprite.texture as AtlasTexture).region == Rect2(48.0, 16.0, 192.0, 400.0)
+		and revival_probe != null,
+		"Each grave marker should expose its authored monument sprite and RevivalAnimation node."
 	)
 	if is_instance_valid(grave_probe):
 		grave_probe.free()
@@ -1871,6 +1873,7 @@ func _run_tests() -> void:
 			if floor_index == 0 and room_index == 1:
 				var echo := room_enemies.get_node_or_null("PreviousSelf") as FacilityEnemy
 				var grave := room_enemies.get_node_or_null("EchoGrave01") as Node2D
+				var revival_animation := grave.get_node_or_null("RevivalAnimation") as AnimatedSprite2D if grave != null else null
 				var expected_echo_position := Vector2(
 					float(saved_death_position.get("x", 640.0)),
 					float(saved_death_position.get("y", 320.0))
@@ -1883,6 +1886,21 @@ func _run_tests() -> void:
 					and grave.position.is_equal_approx(expected_echo_position)
 					and absf(echo.position.x - expected_echo_position.x) < 0.01,
 					"PreviousSelf should emerge from an authored grave at the exact location of its earlier death."
+				)
+				var revival_first_frame := (
+					revival_animation.sprite_frames.get_frame_texture("revive", 0) as AtlasTexture
+					if revival_animation != null and revival_animation.sprite_frames != null
+					else null
+				)
+				_expect(
+					revival_animation != null
+					and revival_animation.visible
+					and revival_animation.animation == &"revive"
+					and revival_animation.sprite_frames.get_frame_count("revive") == 8
+					and revival_animation.sprite_frames.has_animation("grave")
+					and revival_first_frame != null
+					and revival_first_frame.atlas.resource_path.contains("Previous Self Revival"),
+					"PreviousSelf should play its eight-frame revival spritesheet animation at the grave before activating."
 				)
 				if echo != null:
 					var echo_art := echo.get_node("Art") as Sprite2D
@@ -1919,8 +1937,11 @@ func _run_tests() -> void:
 							combatant.target = null
 					await create_timer(1.25).timeout
 					_expect(
-						not (echo.get_node("CollisionShape2D") as CollisionShape2D).disabled,
-						"A previous self should become attackable only after its grave emergence animation."
+						not (echo.get_node("CollisionShape2D") as CollisionShape2D).disabled
+						and is_equal_approx(echo.modulate.a, 1.0)
+						and revival_animation != null
+						and revival_animation.animation == &"grave",
+						"A previous self should become attackable and leave its grave marker behind once its revival animation completes."
 					)
 					var firing_lane_x := 640.0
 					echo.global_position = room.to_global(Vector2(firing_lane_x, 250.0))

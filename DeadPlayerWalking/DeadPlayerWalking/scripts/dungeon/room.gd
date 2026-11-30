@@ -39,6 +39,10 @@ const LOCKED_DOOR_REGION := Rect2(0.0, 512.0, 768.0, 512.0)
 const OPEN_DOOR_REGION := Rect2(768.0, 0.0, 768.0, 512.0)
 const PROP_SHEET := preload("res://ASSETS/DUNGEON ENVIRONMENT ASSETS/Asset 33 - Dungeon Pillars and Props.png")
 const WALL_TORCH_REGION := Rect2(1060.0, 430.0, 210.0, 270.0)
+const PREVIOUS_SELF_REVIVAL_SHEET := preload("res://ASSETS/PLAYER ASSETS/Previous Self Revival.png")
+const REVIVAL_FRAME_SIZE := Vector2(688.0, 768.0)
+const REVIVAL_ANIMATION_COLUMNS := 3
+const REVIVAL_ANIMATION_FPS := 7.2
 const MAX_ECHO_RECORDS := 3
 const ROOM_OBSTACLE_LAYOUTS := [
 	[],
@@ -57,6 +61,7 @@ static var _open_door_texture: AtlasTexture
 static var _locked_door_effect_texture: AtlasTexture
 static var _open_door_effect_texture: AtlasTexture
 static var _wall_torch_texture: AtlasTexture
+static var _revival_frames: SpriteFrames
 
 var floor_definition: FloorDefinition
 var room_index := 0
@@ -266,25 +271,47 @@ func _spawn_saved_echoes() -> void:
 				spawn_position.x = clampf(spawn_position.x + 48.0, 32.0, ROOM_SIZE.x - 32.0)
 		occupied_positions.append(spawn_position)
 		echo.configure_player(player, record, layout_seed + 1)
-		echo.position = spawn_position + Vector2(0.0, 32.0)
+		echo.position = spawn_position
 		echo.modulate.a = 0.0
 		echo.visible = true
 		echo.set_physics_process(false)
 		var collision := echo.get_node("CollisionShape2D") as CollisionShape2D
 		collision.set_deferred("disabled", true)
 		grave.position = spawn_position
-		grave.scale = Vector2.ZERO
+		grave.scale = Vector2.ONE
 		grave.modulate.a = 1.0
 		grave.visible = true
 		if not echo.defeated.is_connected(_on_enemy_defeated):
 			echo.defeated.connect(_on_enemy_defeated)
 		_remaining_enemies += 1
-		var emergence := create_tween()
-		emergence.tween_property(grave, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		emergence.tween_interval(0.12)
-		emergence.tween_property(echo, "position:y", spawn_position.y, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-		emergence.parallel().tween_property(echo, "modulate:a", 1.0, 0.56)
-		emergence.tween_callback(_activate_echo.bind(echo, collision))
+		var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
+		if audio_manager != null:
+			audio_manager.play_sfx("echo")
+		var grave_marker := grave.get_node_or_null("GraveMarker") as Sprite2D
+		var revival_animation := grave.get_node_or_null("RevivalAnimation") as AnimatedSprite2D
+		if revival_animation != null:
+			if grave_marker != null:
+				grave_marker.visible = false
+			revival_animation.sprite_frames = _get_revival_sprite_frames()
+			revival_animation.visible = true
+			revival_animation.z_index = 2
+			revival_animation.frame = 0
+			revival_animation.animation_finished.connect(
+				_on_echo_revival_finished.bind(echo, collision, revival_animation),
+				CONNECT_ONE_SHOT
+			)
+			revival_animation.play("revive")
+		else:
+			if grave_marker != null:
+				grave_marker.visible = true
+			echo.position = spawn_position + Vector2(0.0, 32.0)
+			grave.scale = Vector2.ZERO
+			var emergence := create_tween()
+			emergence.tween_property(grave, "scale", Vector2.ONE, 0.38).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+			emergence.tween_interval(0.12)
+			emergence.tween_property(echo, "position:y", spawn_position.y, 0.72).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+			emergence.parallel().tween_property(echo, "modulate:a", 1.0, 0.56)
+			emergence.tween_callback(_activate_echo.bind(echo, collision))
 
 
 func _hide_echo_placeholders() -> void:
@@ -307,6 +334,64 @@ func _hide_echo_slot(echo: FacilityEnemy, grave: Node2D) -> void:
 	grave.visible = false
 	grave.scale = Vector2.ONE
 	grave.modulate = Color.WHITE
+	var grave_marker := grave.get_node_or_null("GraveMarker") as Sprite2D
+	if grave_marker != null:
+		grave_marker.visible = false
+	var revival_animation := grave.get_node_or_null("RevivalAnimation") as AnimatedSprite2D
+	if revival_animation != null:
+		for connection in revival_animation.animation_finished.get_connections():
+			var callable: Callable = connection["callable"]
+			if callable.get_object() == self:
+				revival_animation.animation_finished.disconnect(callable)
+		revival_animation.stop()
+		revival_animation.visible = false
+
+
+func _on_echo_revival_finished(
+	echo: FacilityEnemy,
+	collision: CollisionShape2D,
+	revival_animation: AnimatedSprite2D
+) -> void:
+	if is_instance_valid(revival_animation):
+		revival_animation.z_index = 1
+		revival_animation.play("grave")
+	if not is_instance_valid(echo):
+		return
+	echo.modulate.a = 1.0
+	_activate_echo(echo, collision)
+
+
+static func _get_revival_sprite_frames() -> SpriteFrames:
+	if _revival_frames != null:
+		return _revival_frames
+	var frames := SpriteFrames.new()
+	frames.remove_animation("default")
+	frames.add_animation("revive")
+	frames.set_animation_speed("revive", REVIVAL_ANIMATION_FPS)
+	frames.set_animation_loop("revive", false)
+	for frame_index in 8:
+		var atlas_frame := AtlasTexture.new()
+		atlas_frame.atlas = PREVIOUS_SELF_REVIVAL_SHEET
+		atlas_frame.region = Rect2(
+			Vector2(
+				float(posmod(frame_index, REVIVAL_ANIMATION_COLUMNS)) * REVIVAL_FRAME_SIZE.x,
+				float(floori(float(frame_index) / float(REVIVAL_ANIMATION_COLUMNS))) * REVIVAL_FRAME_SIZE.y
+			),
+			REVIVAL_FRAME_SIZE
+		)
+		frames.add_frame("revive", atlas_frame)
+	frames.add_animation("grave")
+	frames.set_animation_speed("grave", 1.0)
+	frames.set_animation_loop("grave", false)
+	var grave_frame := AtlasTexture.new()
+	grave_frame.atlas = PREVIOUS_SELF_REVIVAL_SHEET
+	grave_frame.region = Rect2(
+		Vector2(2.0 * REVIVAL_FRAME_SIZE.x, 2.0 * REVIVAL_FRAME_SIZE.y),
+		REVIVAL_FRAME_SIZE
+	)
+	frames.add_frame("grave", grave_frame)
+	_revival_frames = frames
+	return _revival_frames
 
 
 func _activate_echo(echo: FacilityEnemy, collision: CollisionShape2D) -> void:
