@@ -321,19 +321,21 @@ func _end_melee_attack() -> void:
 
 
 func _fire_projectile(weapon: WeaponConfig) -> void:
-	var projectile := weapon.projectile_scene.instantiate() as CrossbowProjectile
-	if projectile == null:
-		push_error("The configured projectile scene could not be instantiated.")
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool == null:
+		push_error("The projectile pool autoload is unavailable.")
 		return
-	projectile.name = "CrossbowProjectile"
-	projectile.configure(
+	var projectile := pool.spawn(
+		get_parent(),
 		_facing,
 		roundi(attack_damage * weapon.damage_multiplier * _crossbow_damage_multiplier),
 		weapon.projectile_speed,
-		weapon.projectile_range
+		weapon.projectile_range,
+		"CrossbowProjectile",
+		&"enemies"
 	)
-	get_parent().add_child(projectile)
-	projectile.global_position = global_position + _facing * 30.0
+	if projectile != null:
+		projectile.global_position = global_position + _facing * 30.0
 
 
 func _configure_reload_indicator() -> void:
@@ -685,7 +687,8 @@ func _physics_process(delta: float) -> void:
 	if velocity.length_squared() > 900.0 and _dodge_time <= 0.0 and _footstep_time <= 0.0:
 		_audio_manager.play_sfx("footstep")
 		_footstep_time = 0.38
-	queue_redraw()
+	if _dodge_time > 0.0:
+		queue_redraw()
 
 
 func _movement_input() -> Vector2:

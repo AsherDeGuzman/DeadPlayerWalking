@@ -19,6 +19,7 @@ config/icon="res://icon.svg"
 [autoload]
 
 AudioManager="*res://scripts/audio_manager.gd"
+ProjectilePool="*res://scripts/projectile_pool.gd"
 
 [display]
 

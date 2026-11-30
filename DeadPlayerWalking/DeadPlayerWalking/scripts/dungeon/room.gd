@@ -48,6 +48,15 @@ const ROOM_OBSTACLE_LAYOUTS := [
 ]
 
 static var _floor_tile_sets: Dictionary = {}
+static var _prop_texture: AtlasTexture
+static var _upper_wall_texture: AtlasTexture
+static var _deep_wall_texture: AtlasTexture
+static var _boss_entrance_texture: AtlasTexture
+static var _locked_door_texture: AtlasTexture
+static var _open_door_texture: AtlasTexture
+static var _locked_door_effect_texture: AtlasTexture
+static var _open_door_effect_texture: AtlasTexture
+static var _wall_torch_texture: AtlasTexture
 
 var floor_definition: FloorDefinition
 var room_index := 0
@@ -426,10 +435,11 @@ func _build_room_geometry() -> void:
 			if active_prop == null:
 				push_error("The dungeon room scene is missing a static SuppliedDungeonProp node.")
 				continue
-			var prop_texture := AtlasTexture.new()
-			prop_texture.atlas = PROP_SHEET
-			prop_texture.region = Rect2(276.0, 430.0, 226.0, 254.0)
-			active_prop.texture = prop_texture
+			if _prop_texture == null:
+				_prop_texture = AtlasTexture.new()
+				_prop_texture.atlas = PROP_SHEET
+				_prop_texture.region = Rect2(276.0, 430.0, 226.0, 254.0)
+			active_prop.texture = _prop_texture
 			active_prop.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 			active_prop.scale = Vector2(0.52, 0.52)
 			active_prop.position = Vector2(0.0, -30.0)
@@ -448,10 +458,18 @@ func _create_room_wall_art() -> void:
 		var wall := wall_node as Sprite2D
 		if wall == null:
 			continue
-		var wall_texture := AtlasTexture.new()
-		wall_texture.atlas = atlas
-		wall_texture.region = WALL_TILE_REGION
-		wall.texture = wall_texture
+		if is_deep_dungeon:
+			if _deep_wall_texture == null:
+				_deep_wall_texture = AtlasTexture.new()
+				_deep_wall_texture.atlas = DEEP_WALL_ATLAS
+				_deep_wall_texture.region = WALL_TILE_REGION
+			wall.texture = _deep_wall_texture
+		else:
+			if _upper_wall_texture == null:
+				_upper_wall_texture = AtlasTexture.new()
+				_upper_wall_texture.atlas = UPPER_WALL_ATLAS
+				_upper_wall_texture.region = WALL_TILE_REGION
+			wall.texture = _upper_wall_texture
 		wall.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		wall.visible = true
 
@@ -476,10 +494,11 @@ func _create_boss_room_entrance() -> void:
 	if entrance == null:
 		push_error("The dungeon room scene is missing its static BossRoomEntrance node.")
 		return
-	var entrance_texture := AtlasTexture.new()
-	entrance_texture.atlas = BOSS_ROOM_ENTRANCE_SHEET
-	entrance_texture.region = BOSS_ROOM_ENTRANCE_REGION
-	entrance.texture = entrance_texture
+	if _boss_entrance_texture == null:
+		_boss_entrance_texture = AtlasTexture.new()
+		_boss_entrance_texture.atlas = BOSS_ROOM_ENTRANCE_SHEET
+		_boss_entrance_texture.region = BOSS_ROOM_ENTRANCE_REGION
+	entrance.texture = _boss_entrance_texture
 	entrance.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	entrance.position = Vector2(ROOM_SIZE.x * 0.5, 116.0)
 	entrance.scale = Vector2.ONE * 0.22
@@ -501,10 +520,15 @@ func _create_exit_door() -> void:
 func _set_exit_door_state(is_open: bool) -> void:
 	if not is_instance_valid(_exit_door_sprite):
 		return
-	var door_texture := AtlasTexture.new()
-	door_texture.atlas = DUNGEON_DOOR_SHEET
-	door_texture.region = OPEN_DOOR_REGION if is_open else LOCKED_DOOR_REGION
-	_exit_door_sprite.texture = door_texture
+	if _locked_door_texture == null:
+		_locked_door_texture = AtlasTexture.new()
+		_locked_door_texture.atlas = DUNGEON_DOOR_SHEET
+		_locked_door_texture.region = LOCKED_DOOR_REGION
+	if _open_door_texture == null:
+		_open_door_texture = AtlasTexture.new()
+		_open_door_texture.atlas = DUNGEON_DOOR_SHEET
+		_open_door_texture.region = OPEN_DOOR_REGION
+	_exit_door_sprite.texture = _open_door_texture if is_open else _locked_door_texture
 	(get_node("/root/AudioManager") as GameAudioManager).play_sfx(
 		"door_unlock" if is_open else "door_lock"
 	)
@@ -512,17 +536,25 @@ func _set_exit_door_state(is_open: bool) -> void:
 
 
 func _spawn_door_state_effect(is_open: bool) -> void:
-	var effect_texture := AtlasTexture.new()
-	effect_texture.atlas = DOOR_STATE_EFFECT_SHEET
-	effect_texture.region = Rect2(
-		Vector2(DOOR_STATE_EFFECT_FRAME_SIZE.x if is_open else 0.0, 0.0),
-		DOOR_STATE_EFFECT_FRAME_SIZE
-	)
 	var effect := _world_geometry.get_node_or_null("DoorStateEffect") as Sprite2D
 	if effect == null:
 		push_error("The dungeon room scene is missing its static DoorStateEffect node.")
 		return
-	effect.texture = effect_texture
+	if _locked_door_effect_texture == null:
+		_locked_door_effect_texture = AtlasTexture.new()
+		_locked_door_effect_texture.atlas = DOOR_STATE_EFFECT_SHEET
+		_locked_door_effect_texture.region = Rect2(
+			Vector2.ZERO,
+			DOOR_STATE_EFFECT_FRAME_SIZE
+		)
+	if _open_door_effect_texture == null:
+		_open_door_effect_texture = AtlasTexture.new()
+		_open_door_effect_texture.atlas = DOOR_STATE_EFFECT_SHEET
+		_open_door_effect_texture.region = Rect2(
+			Vector2(DOOR_STATE_EFFECT_FRAME_SIZE.x, 0.0),
+			DOOR_STATE_EFFECT_FRAME_SIZE
+		)
+	effect.texture = _open_door_effect_texture if is_open else _locked_door_effect_texture
 	effect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	effect.position = _exit_door_sprite.position
 	effect.scale = Vector2.ONE * 0.12
@@ -541,10 +573,11 @@ func _create_wall_torches() -> void:
 		if torch == null:
 			push_error("The dungeon room scene is missing static node %s." % torch_name)
 			continue
-		var torch_texture := AtlasTexture.new()
-		torch_texture.atlas = PROP_SHEET
-		torch_texture.region = WALL_TORCH_REGION
-		torch.texture = torch_texture
+		if _wall_torch_texture == null:
+			_wall_torch_texture = AtlasTexture.new()
+			_wall_torch_texture.atlas = PROP_SHEET
+			_wall_torch_texture.region = WALL_TORCH_REGION
+		torch.texture = _wall_torch_texture
 		torch.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 		torch.position = Vector2(96.0 if torch_index == 0 else ROOM_SIZE.x - 96.0, 210.0)
 		torch.scale = Vector2(0.32, 0.32)

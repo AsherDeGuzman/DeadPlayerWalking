@@ -70,6 +70,11 @@ const TUTORIAL_STEPS := [
 @onready var _profile_username: LineEdit = $ProfileLayer/ProfileRoot/Card/UsernameInput
 @onready var _profile_create_button: Button = $ProfileLayer/ProfileRoot/Card/CreateProfile
 @onready var _profile_status: Label = $ProfileLayer/ProfileRoot/Card/Status
+@onready var _profile_delete_button: Button = $ProfileLayer/ProfileRoot/Card/DeleteProfile
+@onready var _profile_delete_confirmation: Control = $ProfileLayer/ProfileRoot/DeleteConfirmation
+@onready var _profile_delete_description: Label = $ProfileLayer/ProfileRoot/DeleteConfirmation/Card/Description
+@onready var _profile_delete_cancel_button: Button = $ProfileLayer/ProfileRoot/DeleteConfirmation/Card/Cancel
+@onready var _profile_delete_confirm_button: Button = $ProfileLayer/ProfileRoot/DeleteConfirmation/Card/Confirm
 
 var _stage: Level01Controller
 var _audio_manager: GameAudioManager
@@ -105,6 +110,9 @@ func _ready() -> void:
 	_profile_button.pressed.connect(_show_profile_screen)
 	_profile_continue_button.pressed.connect(_continue_selected_profile)
 	_profile_create_button.pressed.connect(_create_profile)
+	_profile_delete_button.pressed.connect(_show_profile_delete_confirmation)
+	_profile_delete_cancel_button.pressed.connect(_cancel_profile_delete)
+	_profile_delete_confirm_button.pressed.connect(_confirm_profile_delete)
 	_profile_username.text_submitted.connect(_on_profile_name_submitted)
 	get_viewport().size_changed.connect(_refresh_responsive_layout)
 	_show_profile_screen()
@@ -896,6 +904,7 @@ func _show_profile_screen() -> void:
 	_tutorial_button.visible = false
 	_profile_button.visible = false
 	_profile_root.visible = true
+	_profile_delete_confirmation.visible = false
 	_profile_status.text = ""
 	_profile_username.clear()
 	_refresh_profile_options()
@@ -908,10 +917,12 @@ func _refresh_profile_options() -> void:
 	if profiles.is_empty():
 		_profile_selector.add_item("NO SAVED PROFILES")
 		_profile_continue_button.disabled = true
+		_profile_delete_button.disabled = true
 		return
 
 	_profile_continue_button.disabled = false
-	var selected_index := 0
+	_profile_delete_button.disabled = false
+	var selected_index := -1
 	for index in profiles.size():
 		_profile_selector.add_item(profiles[index])
 		if profiles[index] == _run_manager.active_profile_name:
@@ -929,6 +940,42 @@ func _continue_selected_profile() -> void:
 		_profile_status.text = "That profile could not be loaded. Please try again."
 		return
 	show_title_screen()
+
+
+func _show_profile_delete_confirmation() -> void:
+	var selected_index := _profile_selector.selected
+	if selected_index < 0 or selected_index >= _profile_selector.item_count:
+		_profile_status.text = "Select a saved profile first."
+		return
+	var username := _profile_selector.get_item_text(selected_index)
+	if not _run_manager.get_profiles().has(username):
+		_profile_status.text = "Select a saved profile first."
+		return
+	_profile_delete_description.text = (
+		"Delete %s and permanently erase its runs, scrap, upgrades, tutorial status, "
+		+ "and Previous Selves? This cannot be undone."
+	) % username
+	_profile_delete_confirmation.visible = true
+
+
+func _cancel_profile_delete() -> void:
+	_profile_delete_confirmation.visible = false
+
+
+func _confirm_profile_delete() -> void:
+	var selected_index := _profile_selector.selected
+	if selected_index < 0 or selected_index >= _profile_selector.item_count:
+		_profile_delete_confirmation.visible = false
+		_profile_status.text = "Select a saved profile first."
+		return
+	var username := _profile_selector.get_item_text(selected_index)
+	if not _run_manager.delete_profile(username):
+		_profile_delete_confirmation.visible = false
+		_profile_status.text = "The profile could not be deleted. Check available storage and try again."
+		return
+	_profile_delete_confirmation.visible = false
+	_profile_status.text = "%s was deleted." % username
+	_refresh_profile_options()
 
 
 func _create_profile() -> void:

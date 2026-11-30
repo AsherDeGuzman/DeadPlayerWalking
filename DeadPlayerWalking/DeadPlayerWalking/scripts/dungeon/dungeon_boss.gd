@@ -4,7 +4,6 @@ class_name DungeonBoss
 signal health_changed(boss_name: String, current: int, maximum: int)
 signal defeated(boss_id: StringName)
 
-const PROJECTILE_SCENE := preload("res://scenes/projectiles/crossbow_projectile.tscn")
 const PREVIOUS_SELF_ART := preload("res://ASSETS/BOSS ASSETS/Asset 23 — Floor 5 boss_ corrupted previous self.png")
 const FINAL_BOSS_ART := preload("res://ASSETS/BOSS ASSETS/Asset 25 — Floor 10 final boss.png")
 const PREVIOUS_SELF_ANIMATIONS := preload("res://ASSETS/BOSS ASSETS/Asset 24 — Floor 5 boss animations.png")
@@ -269,14 +268,21 @@ func _fire_rift_volley() -> void:
 		return
 	var spread := [-0.2, 0.0, 0.2] if is_final_boss else [0.0]
 	for angle in spread:
-		var projectile := PROJECTILE_SCENE.instantiate() as CrossbowProjectile
-		if projectile == null:
-			push_error("The boss projectile scene could not be instantiated.")
+		var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+		if pool == null:
+			push_error("The projectile pool autoload is unavailable.")
 			continue
-		projectile.name = "BossProjectile"
-		projectile.configure(_attack_direction.rotated(angle), attack_damage, 470.0, 640.0, &"player")
-		get_parent().add_child(projectile)
-		projectile.global_position = global_position + _attack_direction * 34.0
+		var projectile := pool.spawn(
+			get_parent(),
+			_attack_direction.rotated(angle),
+			attack_damage,
+			470.0,
+			640.0,
+			"BossProjectile",
+			&"player"
+		)
+		if projectile != null:
+			projectile.global_position = global_position + _attack_direction * 34.0
 
 
 func _fire_sigil_burst() -> void:

@@ -356,3 +356,30 @@ VALIDATION
 - The complete isolated smoke suite also passed:
   "PASS: GDD gameplay, UI/mobile systems, all room layouts, and the complete ten-floor run."
 - VS Code reports no diagnostics in the saved `hud.gd` or `room.gd`.
+
+[2026-11-21 - Mobile Optimization Pass]
+IMPLEMENTATION
+- Added a `ProjectilePool` autoload for player, enemy, PreviousSelf, and boss crossbow projectiles.
+- Pooled projectiles reset collision, distance, trail, impact, and visibility state before reuse instead of repeatedly instancing and freeing scene nodes.
+- Cached upper/deep wall, prop, entrance, door, door-effect, and torch `AtlasTexture` resources across reusable room configurations.
+- Reduced unnecessary redraw calls in player and enemy physics; enemy/door state and boss telegraph redraws remain event- or windup-driven.
+- Updated smoke, implementation, and testing documentation for pooled projectiles and room texture caches.
+
+VALIDATION
+- Fresh Godot 4.7.1 isolated editor parse passed.
+- The full isolated ten-floor smoke suite passed with exit code 0:
+  "PASS: GDD gameplay, UI/mobile systems, all room layouts, and the complete ten-floor run."
+- Pool reuse and the cached room atlas implementation are now covered by the smoke run. Godot 4.7.2 remains pending on this environment.
+
+[2026-11-30 - Saved Profile Deletion]
+IMPLEMENTATION
+- Added a DELETE PROFILE action to the authored profile chooser, with an explicit confirmation naming the profile and warning that its saved progress cannot be restored.
+- Confirmed deletion removes the selected profile's stored data; deleting a non-active profile leaves the active profile unchanged, while deleting the active profile resets live progress and leaves no profile selected.
+- Deletion is blocked during an active run, and the chooser supports deleting the final profile while disabling continue/delete when the list is empty.
+- Removed obsolete legacy single-profile save sections when writing profile data, preventing a deleted final/migrated profile from reappearing after restart.
+- Added profile-deletion coverage to the smoke test and documented the new profile-management behavior.
+
+VALIDATION
+- Godot 4.7.1 editor parse passed in a disposable copy.
+- The full ten-floor smoke suite passed with profile confirmation/cancel, deleting a non-active profile, resetting the active profile, blocking deletion during an active run, deleting all profiles, and confirming an empty profile list stays empty after reload.
+- Known Godot smoke-exit ObjectDB leak warning remains; no test assertions or parse errors failed.

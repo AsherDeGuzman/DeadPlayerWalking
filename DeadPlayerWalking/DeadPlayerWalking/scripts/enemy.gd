@@ -9,7 +9,6 @@ signal defeated(enemy_type: String)
 const FALLBACK_HP := 100
 const FALLBACK_DAMAGE := 10
 const FALLBACK_SPEED := 155.0
-const CROSSBOW_PROJECTILE_SCENE := preload("res://scenes/projectiles/crossbow_projectile.tscn")
 const SKELETON_ANIMATION_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Asset 18 — Skeleton animation sheet.png")
 const CREATURE_ANIMATION_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Asset 20 — Dungeon creature animation sheet.png")
 const ARCHER_ANIMATION_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Asset 22 — Dungeon archer animation sheet.png")
@@ -420,7 +419,8 @@ func _physics_process(delta: float) -> void:
 				target.take_damage(attack_damage)
 			_attack_cooldown = archetype.attack_cooldown if not is_previous_self else 1.15
 			_windup_is_ranged = false
-	queue_redraw()
+	if _windup_time > 0.0:
+		queue_redraw()
 
 
 func _configure_previous_self_art() -> void:
@@ -594,14 +594,21 @@ func _spawn_echo_projectile(direction: Vector2) -> void:
 
 
 func _spawn_projectile(direction: Vector2, projectile_name: String, projectile_range: float) -> void:
-	var projectile := CROSSBOW_PROJECTILE_SCENE.instantiate() as CrossbowProjectile
-	if projectile == null:
-		push_error("The previous-self projectile scene could not be instantiated.")
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool == null:
+		push_error("The projectile pool autoload is unavailable.")
 		return
-	projectile.name = projectile_name
-	projectile.configure(direction, attack_damage, 560.0, projectile_range, &"player")
-	get_parent().add_child(projectile)
-	projectile.global_position = global_position + direction * 24.0
+	var projectile := pool.spawn(
+		get_parent(),
+		direction,
+		attack_damage,
+		560.0,
+		projectile_range,
+		projectile_name,
+		&"player"
+	)
+	if projectile != null:
+		projectile.global_position = global_position + direction * 24.0
 
 
 func _draw() -> void:

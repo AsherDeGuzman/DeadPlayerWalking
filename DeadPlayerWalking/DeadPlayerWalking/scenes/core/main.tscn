@@ -294,6 +294,20 @@ theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
 theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
 text = "CONTINUE"
 
+[node name="DeleteProfile" type="Button" parent="ProfileLayer/ProfileRoot/Card"]
+layout_mode = 0
+offset_left = 42.0
+offset_top = 238.0
+offset_right = 242.0
+offset_bottom = 286.0
+theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
+theme_override_colors/font_hover_color = Color(1, 0.39, 0.46, 1)
+theme_override_font_sizes/font_size = 15
+theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
+theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+text = "DELETE PROFILE"
+
 [node name="NewProfileTitle" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 42.0
@@ -337,3 +351,80 @@ offset_bottom = 460.0
 theme_override_colors/font_color = Color(1, 0.41, 0.46, 1)
 theme_override_font_sizes/font_size = 14
 autowrap_mode = 3
+
+[node name="DeleteConfirmation" type="Control" parent="ProfileLayer/ProfileRoot"]
+visible = false
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 0
+
+[node name="Scrim" type="ColorRect" parent="ProfileLayer/ProfileRoot/DeleteConfirmation"]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+color = Color(0.005, 0.008, 0.012, 0.82)
+mouse_filter = 0
+
+[node name="Card" type="Panel" parent="ProfileLayer/ProfileRoot/DeleteConfirmation"]
+layout_mode = 0
+offset_left = 370.0
+offset_top = 236.0
+offset_right = 910.0
+offset_bottom = 484.0
+theme_override_styles/panel = SubResource("StyleBoxFlat_tutorial_card")
+
+[node name="Heading" type="Label" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 20.0
+offset_right = 512.0
+offset_bottom = 56.0
+theme_override_colors/font_color = Color(1, 0.36, 0.44, 1)
+theme_override_font_sizes/font_size = 23
+text = "DELETE THIS PROFILE?"
+vertical_alignment = 1
+
+[node name="Description" type="Label" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 68.0
+offset_right = 512.0
+offset_bottom = 156.0
+theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
+theme_override_font_sizes/font_size = 15
+autowrap_mode = 3
+
+[node name="Cancel" type="Button" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
+layout_mode = 0
+offset_left = 28.0
+offset_top = 176.0
+offset_right = 236.0
+offset_bottom = 222.0
+theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
+theme_override_colors/font_hover_color = Color(1, 0.39, 0.46, 1)
+theme_override_font_sizes/font_size = 15
+theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
+theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+text = "KEEP PROFILE"
+
+[node name="Confirm" type="Button" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
+layout_mode = 0
+offset_left = 276.0
+offset_top = 176.0
+offset_right = 512.0
+offset_bottom = 222.0
+theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
+theme_override_colors/font_hover_color = Color(1, 0.39, 0.46, 1)
+theme_override_font_sizes/font_size = 15
+theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
+theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+text = "DELETE PERMANENTLY"

@@ -164,6 +164,34 @@ func select_profile(username: String) -> bool:
 	return true
 
 
+func delete_profile(username: String) -> bool:
+	if run_active:
+		push_warning("A profile cannot be deleted while a run is active.")
+		return false
+	var profile_key := _profile_key(username)
+	if not _profiles.has(profile_key):
+		return false
+	if not active_profile_name.is_empty() and not _save_progress():
+		return false
+
+	var previous_profiles := _profiles.duplicate(true)
+	var previous_active_profile := active_profile_name
+	_profiles.erase(profile_key)
+	if _profile_key(active_profile_name) == profile_key:
+		active_profile_name = ""
+		_reset_progress()
+	if not _write_store():
+		_profiles = previous_profiles
+		active_profile_name = previous_active_profile
+		if previous_active_profile.is_empty():
+			_reset_progress()
+		else:
+			_apply_profile(_profiles[_profile_key(previous_active_profile)] as Dictionary)
+		return false
+	progression_changed.emit()
+	return true
+
+
 func set_audio_volumes(music: float, effects: float) -> void:
 	music_volume = clampf(music, 0.0, 1.0)
 	sfx_volume = clampf(effects, 0.0, 1.0)
@@ -492,6 +520,10 @@ func _write_store() -> bool:
 	config.set_value("profiles", "records", _profiles)
 	config.set_value("settings", "music_volume", music_volume)
 	config.set_value("settings", "sfx_volume", sfx_volume)
+	if config.has_section("progress"):
+		config.erase_section("progress")
+	if config.has_section("history"):
+		config.erase_section("history")
 
 	var result := config.save(SAVE_PATH)
 	if result != OK:

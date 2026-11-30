@@ -39,6 +39,7 @@ func _run_tests() -> void:
 	var continue_profile_button := main.get_node_or_null("ProfileLayer/ProfileRoot/Card/ContinueProfile") as Button
 	var profile_username := main.get_node_or_null("ProfileLayer/ProfileRoot/Card/UsernameInput") as LineEdit
 	var create_profile_button := main.get_node_or_null("ProfileLayer/ProfileRoot/Card/CreateProfile") as Button
+	var delete_profile_button := main.get_node_or_null("ProfileLayer/ProfileRoot/Card/DeleteProfile") as Button
 	var profile_manager := main.get_node("RunManager") as PersistentRunManager
 	_expect(
 		profile_root != null
@@ -46,6 +47,7 @@ func _run_tests() -> void:
 		and continue_profile_button != null
 		and profile_username != null
 		and create_profile_button != null
+		and delete_profile_button != null
 		and profile_root.visible,
 		"The authored profile chooser should appear before the game menu."
 	)
@@ -83,6 +85,48 @@ func _run_tests() -> void:
 		not profile_manager.validate_profile_name(" new runner ").is_empty()
 		and not profile_manager.validate_profile_name("").is_empty(),
 		"Profile names should reject duplicates and blank usernames."
+	)
+	profile_username.text = "Delete Me"
+	create_profile_button.emit_signal("pressed")
+	await process_frame
+	profile_button.emit_signal("pressed")
+	await process_frame
+	_expect(
+		_select_profile_option(profile_selector, "New Runner"),
+		"The profile scheduled for deletion should remain independently selectable."
+	)
+	continue_profile_button.emit_signal("pressed")
+	await process_frame
+	profile_button.emit_signal("pressed")
+	await process_frame
+	_expect(_select_profile_option(profile_selector, "Delete Me"), "A different saved profile can be selected for deletion.")
+	delete_profile_button.emit_signal("pressed")
+	await process_frame
+	var profile_delete_confirmation := profile_root.get_node_or_null("DeleteConfirmation") as Control
+	var profile_delete_description := profile_root.get_node_or_null("DeleteConfirmation/Card/Description") as Label
+	_expect(
+		profile_delete_confirmation != null
+		and profile_delete_confirmation.visible
+		and profile_delete_description != null
+		and profile_delete_description.text.contains("Delete Me")
+		and profile_delete_description.text.contains("cannot be undone"),
+		"Deleting a profile should first show an irreversible confirmation naming the selected profile."
+	)
+	(profile_root.get_node("DeleteConfirmation/Card/Cancel") as Button).emit_signal("pressed")
+	await process_frame
+	_expect(
+		not profile_delete_confirmation.visible
+		and profile_manager.get_profiles().has("Delete Me"),
+		"Canceling profile deletion should preserve the profile."
+	)
+	delete_profile_button.emit_signal("pressed")
+	await process_frame
+	(profile_root.get_node("DeleteConfirmation/Card/Confirm") as Button).emit_signal("pressed")
+	await process_frame
+	_expect(
+		not profile_manager.get_profiles().has("Delete Me")
+		and profile_manager.active_profile_name == "New Runner",
+		"Confirming deletion should remove only the selected non-active profile."
 	)
 	profile_button.emit_signal("pressed")
 	await process_frame
@@ -1051,7 +1095,12 @@ func _run_tests() -> void:
 	)
 	_expect(first_enemy.health == enemy_health, "A bolt should not damage before colliding.")
 	var projectile := stage.get_node_or_null("CrossbowProjectile") as CrossbowProjectile
-	_expect(projectile != null, "A crossbow attack should instantiate its independent projectile scene.")
+	var projectile_pool := get_root().get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	_expect(
+		projectile != null
+		and projectile_pool != null,
+		"A crossbow attack should spawn a projectile through the reusable projectile pool."
+	)
 	_expect(
 		projectile != null
 		and projectile.direction.dot((first_enemy.global_position - player.global_position).normalized()) > 0.99,
@@ -1118,7 +1167,10 @@ func _run_tests() -> void:
 	touch_controls.call("_handle_release", -2)
 	for _frame in 15:
 		await physics_frame
-	_expect(not is_instance_valid(projectile), "The bolt should clean itself up after impact.")
+	_expect(
+		not projectile.is_inside_tree(),
+		"The bolt should finish its impact and return to the reusable pool."
+	)
 	_expect(touch_controls._pressed_action.is_empty(), "Releasing the swap control should clear its pressed state.")
 	_expect(touch_controls._attack_label == "STRIKE", "The attack button should update after switching back.")
 
@@ -1862,6 +1914,49 @@ func _run_tests() -> void:
 		and manager.entry_tutorial_completed
 		and manager.attempts == attempts_before_replay,
 		"Exiting a tutorial replay should return to the title without resetting its completion state."
+	)
+	_expect(
+		manager.delete_profile("New Runner")
+		and manager.active_profile_name.is_empty()
+		and manager.points == 0
+		and manager.attempts == 0
+		and manager.get_profiles() == ["Survivor"],
+		"Deleting the active profile should clear live progress and leave other profiles intact."
+	)
+	main.call("_show_profile_screen")
+	await process_frame
+	_expect(
+		profile_selector.selected == -1,
+		"After active-profile deletion, the chooser should require an explicit selection."
+	)
+	manager.run_active = true
+	_expect(
+		not manager.delete_profile("Survivor")
+		and manager.get_profiles() == ["Survivor"],
+		"A profile must not be deleted while a run is active."
+	)
+	manager.run_active = false
+	_expect(
+		manager.delete_profile("Survivor")
+		and manager.get_profiles().is_empty(),
+		"The final saved profile should also be deletable."
+	)
+	var empty_profile_reload := PersistentRunManager.new()
+	root.add_child(empty_profile_reload)
+	await process_frame
+	_expect(
+		empty_profile_reload.get_profiles().is_empty(),
+		"Deleting every profile should remain permanent after reloading the save."
+	)
+	empty_profile_reload.queue_free()
+	await process_frame
+	main.call("_show_profile_screen")
+	await process_frame
+	_expect(
+		delete_profile_button.disabled
+		and continue_profile_button.disabled
+		and profile_selector.get_item_text(0) == "NO SAVED PROFILES",
+		"The empty profile chooser should disable continue and delete while still allowing profile creation."
 	)
 
 	if is_instance_valid(main):

@@ -14,6 +14,7 @@ var _trail_positions: Array[Vector2] = []
 var _flight_time := 0.0
 var _projectile_base_scale := Vector2.ONE
 var _glow_base_scale := Vector2.ONE
+static var _trail_gradients: Dictionary = {}
 
 @onready var _projectile_sprite := $ProjectileSprite as Sprite2D
 @onready var _glow_sprite := $ArrowGlow as Sprite2D
@@ -29,12 +30,14 @@ func _ready() -> void:
 	_projectile_sprite.rotation = direction.angle()
 	var trail_color := Color("ff526e") if target_group == &"player" else Color("8cecff")
 	_trail.default_color = trail_color
-	var trail_gradient := Gradient.new()
-	var tail_color := trail_color
-	tail_color.a = 0.08
-	trail_gradient.set_color(0, tail_color)
-	trail_gradient.set_color(1, trail_color)
-	_trail.gradient = trail_gradient
+	if not _trail_gradients.has(target_group):
+		var trail_gradient := Gradient.new()
+		var tail_color := trail_color
+		tail_color.a = 0.08
+		trail_gradient.set_color(0, tail_color)
+		trail_gradient.set_color(1, trail_color)
+		_trail_gradients[target_group] = trail_gradient
+	_trail.gradient = _trail_gradients[target_group] as Gradient
 	_trail.visible = true
 
 
@@ -57,6 +60,38 @@ func configure(
 	set_collision_mask_value(3, true)
 
 
+func reinitialize(
+	projectile_direction: Vector2,
+	projectile_damage: int,
+	projectile_speed: float,
+	projectile_range: float,
+	projectile_group: StringName
+) -> void:
+	_resolved = false
+	_distance_travelled = 0.0
+	_flight_time = 0.0
+	_trail_positions.clear()
+	_projectile_sprite.visible = true
+	_glow_sprite.visible = true
+	_trail.visible = true
+	_impact_sprite.visible = false
+	_impact_sprite.modulate = Color.WHITE
+	configure(projectile_direction, projectile_damage, projectile_speed, projectile_range, projectile_group)
+	_projectile_sprite.rotation = direction.angle()
+	_projectile_sprite.scale = _projectile_base_scale
+	_glow_sprite.scale = _glow_base_scale
+	var trail_color := Color("ff526e") if target_group == &"player" else Color("8cecff")
+	_trail.default_color = trail_color
+	if not _trail_gradients.has(target_group):
+		var trail_gradient := Gradient.new()
+		var tail_color := trail_color
+		tail_color.a = 0.08
+		trail_gradient.set_color(0, tail_color)
+		trail_gradient.set_color(1, trail_color)
+		_trail_gradients[target_group] = trail_gradient
+	_trail.gradient = _trail_gradients[target_group] as Gradient
+
+
 func _physics_process(delta: float) -> void:
 	if _resolved:
 		return
@@ -76,7 +111,7 @@ func _physics_process(delta: float) -> void:
 	trail_points.append(Vector2.ZERO)
 	_trail.points = trail_points
 	if _distance_travelled >= maximum_distance:
-		queue_free()
+		_release()
 
 
 func _on_body_entered(body: Node2D) -> void:
@@ -100,4 +135,12 @@ func _on_body_entered(body: Node2D) -> void:
 	tween.tween_property(_impact_sprite, "modulate:a", 0.0, IMPACT_DURATION).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
 	tween.tween_property(_impact_sprite, "rotation", direction.angle() + 0.45, IMPACT_DURATION)
 	tween.chain()
-	tween.tween_callback(queue_free)
+	tween.tween_callback(_release)
+
+
+func _release() -> void:
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool != null:
+		pool.release(self)
+	else:
+		queue_free()
