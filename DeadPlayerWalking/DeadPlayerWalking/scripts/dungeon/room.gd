@@ -7,6 +7,7 @@ signal room_cleared(floor_number: int, room_number: int)
 signal exit_entered
 signal potion_collected(stack_count: int)
 signal scrap_collected(amount: int)
+signal soul_collected(amount: int)
 signal chest_spawned
 signal boss_encounter_started(boss: DungeonBoss)
 signal boss_health_changed(boss_name: String, current: int, maximum: int)
@@ -14,8 +15,11 @@ signal boss_defeated(boss_id: StringName)
 
 const ROOM_SIZE := Vector2(1280.0, 720.0)
 const GOLD_SCRAP_SCENE := preload("res://scenes/dungeon/gold_scrap_pickup.tscn")
+const SOUL_PICKUP_SCENE := preload("res://scenes/dungeon/soul_pickup.tscn")
 const ORDINARY_ENEMY_SCRAP_VALUE := 5
 const PREVIOUS_SELF_SCRAP_DROPS := 3
+const SOUL_DROP_CHANCE := 0.10
+const FLOOR_10_ELITE_SOUL_DROP_CHANCE := 0.25
 const CHEST_SPAWN_POSITION := Vector2(640.0, 355.0)
 const BOSS_ARENA_BACKGROUND := preload("res://ASSETS/Floor 5 Reveal Cutscenes/Asset 50 — Floor 5 boss arena background.png")
 const BOSS_ROOM_ENTRANCE_SHEET := preload("res://ASSETS/DUNGEON ENVIRONMENT ASSETS/Asset 32 — Dungeon entrances and exits.png")
@@ -27,6 +31,10 @@ const ENEMY_ARCHETYPES: Array[EnemyArchetype] = [
 	preload("res://resources/enemies/skeleton_warrior.tres"),
 	preload("res://resources/enemies/dungeon_creature.tres"),
 	preload("res://resources/enemies/dungeon_archer.tres"),
+]
+const FLOOR_10_ELITE_ARCHETYPES: Array[EnemyArchetype] = [
+	preload("res://resources/enemies/abyssal_templar.tres"),
+	preload("res://resources/enemies/soul_reaper.tres"),
 ]
 const FLOOR_TILE_SIZE := Vector2i(176, 176)
 const FLOOR_ATLAS_MARGIN := Vector2i(8, 8)
@@ -199,6 +207,11 @@ func _spawn_enemies() -> void:
 		return
 
 	var enemy_count := floor_definition.base_enemy_count
+	var archetype_pool: Array[EnemyArchetype] = (
+		FLOOR_10_ELITE_ARCHETYPES
+		if floor_definition.floor_number == 10
+		else ENEMY_ARCHETYPES
+	)
 	_remaining_enemies = 0
 	var spawn_columns := [350.0, 640.0, 930.0]
 	var used_spawns: Array[Vector2] = []
@@ -210,13 +223,13 @@ func _spawn_enemies() -> void:
 			continue
 		var archetype_index := posmod(
 			enemy_index + floor_definition.floor_number - 1 + room_index,
-			ENEMY_ARCHETYPES.size()
+			archetype_pool.size()
 		)
 		enemy.visible = true
 		enemy.collision_layer = 2
 		enemy.collision_mask = 6
 		enemy.get_node("CollisionShape2D").set_deferred("disabled", false)
-		enemy.configure_archetype(ENEMY_ARCHETYPES[archetype_index])
+		enemy.configure_archetype(archetype_pool[archetype_index])
 		var raw_spawn := Vector2(
 			spawn_columns[enemy_index % spawn_columns.size()],
 			224.0 + floorf(float(enemy_index) / float(spawn_columns.size())) * 96.0
@@ -588,7 +601,8 @@ func _spawn_gold_scrap_drops(drop_origin: Vector2, enemy_type: String) -> void:
 	var drop_parent := get_node_or_null("Drops") as Node2D
 	if drop_parent == null:
 		drop_parent = self
-	var coin_count := PREVIOUS_SELF_SCRAP_DROPS if enemy_type == "previous_self" else 1
+	var is_floor_10_elite := floor_definition != null and floor_definition.floor_number == 10 and enemy_type == "ordinary"
+	var coin_count := PREVIOUS_SELF_SCRAP_DROPS if enemy_type == "previous_self" else (2 if is_floor_10_elite else 1)
 	for coin_index in range(coin_count):
 		var drop := GOLD_SCRAP_SCENE.instantiate() as GoldScrapPickup
 		if drop == null:
@@ -604,6 +618,35 @@ func _spawn_gold_scrap_drops(drop_origin: Vector2, enemy_type: String) -> void:
 
 func _on_gold_scrap_collected(amount: int, _pickup_position: Vector2) -> void:
 	scrap_collected.emit(amount)
+
+
+func spawn_soul_drop(drop_origin: Vector2, amount: int = 1) -> SoulPickup:
+	var drop_parent := get_node_or_null("Drops") as Node2D
+	if drop_parent == null:
+		drop_parent = self
+	var soul := SOUL_PICKUP_SCENE.instantiate() as SoulPickup
+	if soul == null:
+		return null
+	soul.name = "SoulDrop%02d" % (drop_parent.get_child_count() + 1)
+	soul.collected.connect(_on_soul_drop_collected)
+	drop_parent.add_child(soul)
+	var angle := float(layout_seed + drop_parent.get_child_count()) * 1.15
+	var scatter_velocity := Vector2(cos(angle), sin(angle)) * 54.0
+	soul.launch_drop(drop_origin, scatter_velocity, maxi(1, amount), player)
+	return soul
+
+
+func _maybe_spawn_soul_drop(drop_origin: Vector2, enemy_type: String) -> void:
+	if enemy_type == "previous_self":
+		spawn_soul_drop(drop_origin, 1)
+		return
+	var chance := FLOOR_10_ELITE_SOUL_DROP_CHANCE if (floor_definition != null and floor_definition.floor_number == 10) else SOUL_DROP_CHANCE
+	if randf() < chance:
+		spawn_soul_drop(drop_origin, 1)
+
+
+func _on_soul_drop_collected(amount: int, _pickup_position: Vector2) -> void:
+	soul_collected.emit(amount)
 
 
 func _on_potion_collected(stack_count: int) -> void:
@@ -629,6 +672,10 @@ func _on_boss_health_changed(boss_name: String, current: int, maximum: int) -> v
 
 
 func _on_boss_defeated(boss_id: StringName) -> void:
+	var boss_node := _enemy_container.get_node_or_null("DungeonBoss") as Node2D if _enemy_container != null else null
+	if boss_node != null and is_instance_valid(boss_node):
+		var boss_souls := 5 if boss_id == &"hollow_warden" else 3
+		spawn_soul_drop(boss_node.position, boss_souls)
 	boss_defeated.emit(boss_id)
 	_on_enemy_defeated(String(boss_id), null)
 
@@ -637,6 +684,7 @@ func _on_enemy_defeated(enemy_type: String, defeated_enemy: Node2D = null) -> vo
 	(get_node("/root/AudioManager") as GameAudioManager).play_sfx("enemy_down")
 	if defeated_enemy != null and is_instance_valid(defeated_enemy):
 		_spawn_gold_scrap_drops(defeated_enemy.position, enemy_type)
+		_maybe_spawn_soul_drop(defeated_enemy.position, enemy_type)
 	_remaining_enemies = maxi(0, _remaining_enemies - 1)
 	if _remaining_enemies == 0:
 		_unlock_exit()

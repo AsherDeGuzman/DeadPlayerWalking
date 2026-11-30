@@ -210,13 +210,14 @@ const SKILL_SPRITE_BASE_SCALE := Vector2(0.305, 0.305)
 const GROUND_IMPACT_RADIUS := 190.0
 const SKILL_COOLDOWN_KEYS := [&"dungeon_edge", &"warden_crossbow"]
 
-var max_health: int = 100
-var health: int = 100
-var attack_damage: int = 10
-var movement_speed: float = 200.0
+var max_health: int = 60
+var health: int = 60
+var attack_damage: int = 5
+var movement_speed: float = 185.0
 var potion_count := 0
 var _sword_damage_multiplier := 1.0
 var _crossbow_damage_multiplier := 1.0
+var _skill_upgrade_levels: Dictionary = {}
 var _audio_manager: GameAudioManager
 var touch_controls: Node
 var controls_enabled: bool = true
@@ -357,12 +358,14 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_directional_sprite.visible = false
 	_animated_sprite.play("idle")
 	_directional_sprite.play("idle_down")
-	max_health = maxi(1, int(stats.get("max_health", 100)))
+	max_health = maxi(1, int(stats.get("max_health", 60)))
 	health = max_health
-	attack_damage = maxi(1, int(stats.get("attack_damage", 10)))
-	movement_speed = clampf(float(stats.get("move_speed", 200.0)), 80.0, 400.0)
-	_sword_damage_multiplier = clampf(float(stats.get("sword_damage_multiplier", 1.0)), 1.0, 2.0)
-	_crossbow_damage_multiplier = clampf(float(stats.get("crossbow_damage_multiplier", 1.0)), 1.0, 2.0)
+	attack_damage = maxi(1, int(stats.get("attack_damage", 5)))
+	movement_speed = clampf(float(stats.get("move_speed", 185.0)), 80.0, 400.0)
+	_sword_damage_multiplier = clampf(float(stats.get("sword_damage_multiplier", 1.0)), 1.0, 3.0)
+	_crossbow_damage_multiplier = clampf(float(stats.get("crossbow_damage_multiplier", 1.0)), 1.0, 3.0)
+	var raw_skill_upgrades: Variant = stats.get("skill_upgrades", {})
+	_skill_upgrade_levels = (raw_skill_upgrades as Dictionary).duplicate(true) if typeof(raw_skill_upgrades) == TYPE_DICTIONARY else {}
 	touch_controls = controls
 	_dodge_time = 0.0
 	_dodge_cooldown = 0.0
@@ -466,6 +469,8 @@ func activate_skill(skill_index: int) -> bool:
 		return false
 
 	var definition: Dictionary = definitions[skill_index]
+	if not is_skill_unlocked(definition["id"]):
+		return false
 	_active_skill_id = definition["id"]
 	if _active_skill_id in [&"rending_dash", &"phantom_vault", &"spinning_blade"]:
 		_active_skill_aim_direction = _get_skill_aim_direction(get_global_mouse_position())
@@ -474,7 +479,7 @@ func activate_skill(skill_index: int) -> bool:
 	else:
 		_active_skill_aim_direction = _facing.normalized()
 	_active_skill_effect_frames.clear()
-	cooldowns[skill_index] = float(definition["cooldown"])
+	cooldowns[skill_index] = _effective_skill_cooldown(definition)
 	_skill_cooldowns[weapon_id] = cooldowns
 	if weapon_id == &"warden_crossbow" and _active_skill_id == &"shadow_shot":
 		var aim_target := _get_ranged_target(_current_weapon().projectile_range * 1.4)
@@ -599,9 +604,35 @@ func _on_skill_frame_changed() -> void:
 		_fire_active_skill_effect()
 
 
+func _skill_level(skill_id: StringName) -> int:
+	return clampi(int(_skill_upgrade_levels.get(String(skill_id), 0)), 0, 5)
+
+
+func is_skill_unlocked(skill_id: StringName) -> bool:
+	return _skill_level(skill_id) > 0
+
+
+func _skill_bonus_ranks(skill_id: StringName) -> int:
+	return maxi(0, _skill_level(skill_id) - 1)
+
+
+func _skill_damage_mult(skill_id: StringName, per_rank: float) -> float:
+	return 1.0 + float(_skill_bonus_ranks(skill_id)) * per_rank
+
+
+func _effective_skill_cooldown(definition: Dictionary) -> float:
+	var base_cd := float(definition["cooldown"])
+	var skill_id: StringName = definition["id"]
+	if skill_id in [&"rending_dash", &"phantom_vault"]:
+		var reduction := clampf(1.0 - float(_skill_bonus_ranks(skill_id)) * 0.07, 0.55, 1.0)
+		return base_cd * reduction
+	return base_cd
+
+
 func _fire_rending_dash_tick(frame: int) -> void:
 	var is_finisher := frame == 4
-	var mult := 1.05 if is_finisher else (0.80 if frame == 3 else 0.75)
+	var base_mult := 1.05 if is_finisher else (0.80 if frame == 3 else 0.75)
+	var mult := base_mult * _skill_damage_mult(&"rending_dash", 0.20)
 	var radius := (RENDING_DASH_RADIUS + 14.0) if is_finisher else RENDING_DASH_RADIUS
 	var hit_center := global_position + _active_skill_aim_direction * 34.0
 	_damage_enemies_in_radius(
@@ -633,9 +664,10 @@ func _fire_phantom_vault_burst(frame: int) -> void:
 	if pool == null:
 		push_error("The projectile pool autoload is unavailable.")
 		return
+	var vault_mult := _skill_damage_mult(&"phantom_vault", 0.20)
 	if frame == 3:
 		# 3-bolt luminous emerald spectral fan mid-dash
-		var bolt_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.85))
+		var bolt_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.85 * vault_mult))
 		for angle in [-0.14, 0.0, 0.14]:
 			var dir := aim_dir.rotated(angle)
 			var projectile := pool.spawn(
@@ -655,7 +687,7 @@ func _fire_phantom_vault_burst(frame: int) -> void:
 		_audio_manager.play_sfx("crossbow_fire")
 	elif frame == 4:
 		# Follow-up piercing phantom finisher bolt
-		var pierce_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 1.15))
+		var pierce_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 1.15 * vault_mult))
 		var projectile := pool.spawn(
 			get_parent(),
 			aim_dir,
@@ -676,21 +708,27 @@ func _fire_phantom_vault_burst(frame: int) -> void:
 func _fire_active_skill_effect() -> void:
 	match _active_skill_id:
 		&"shadow_shot":
+			var shadow_bonus := _skill_bonus_ranks(&"shadow_shot")
+			var shadow_mult := _skill_damage_mult(&"shadow_shot", 0.22)
+			var extra_pierce := int(shadow_bonus / 2)
 			_fire_skill_projectile(
-				roundi(attack_damage * _crossbow_damage_multiplier * 3.0),
+				roundi(attack_damage * _crossbow_damage_multiplier * 3.0 * shadow_mult),
 				_current_weapon().projectile_speed * 0.85,
 				_current_weapon().projectile_range * 1.4,
 				"ShadowShot",
-				4
+				4 + extra_pierce
 			)
 			_play_skill_impact_punch(Vector2(-7.0 if not _last_horizontal_flip else 7.0, 0.0), Vector2(1.10, 0.92), 0.16)
 			_trigger_camera_shake(5.0, 0.16)
 		&"spinning_blade":
+			var spin_bonus := _skill_bonus_ranks(&"spinning_blade")
+			var spin_mult := _skill_damage_mult(&"spinning_blade", 0.20)
+			var spin_radius := SPINNING_BLADE_RADIUS + float(spin_bonus) * 14.0
 			var impact_center := global_position + _active_skill_aim_direction * SPINNING_BLADE_AIM_OFFSET
 			_damage_enemies_in_radius(
 				impact_center,
-				SPINNING_BLADE_RADIUS,
-				roundi(attack_damage * _sword_damage_multiplier * 1.25),
+				spin_radius,
+				roundi(attack_damage * _sword_damage_multiplier * 1.25 * spin_mult),
 				0.0,
 				SPINNING_BLADE_KNOCKBACK_SPEED
 			)
@@ -698,11 +736,13 @@ func _fire_active_skill_effect() -> void:
 			_play_skill_impact_punch(Vector2.ZERO, Vector2(1.09, 0.93), 0.18)
 			_audio_manager.play_sfx("melee_impact")
 		&"ground_impact":
+			var impact_bonus := _skill_bonus_ranks(&"ground_impact")
+			var impact_mult := _skill_damage_mult(&"ground_impact", 0.22)
 			_damage_enemies_in_radius(
 				global_position,
 				GROUND_IMPACT_RADIUS,
-				roundi(attack_damage * _sword_damage_multiplier * 2.4),
-				0.8
+				roundi(attack_damage * _sword_damage_multiplier * 2.4 * impact_mult),
+				0.8 + float(impact_bonus) * 0.18
 			)
 			_play_ground_impact_effect()
 			_play_skill_impact_punch(Vector2(0.0, 5.0), Vector2(1.14, 0.88), 0.20)
@@ -749,9 +789,13 @@ func _fire_volley_burst() -> void:
 	if pool == null:
 		push_error("The projectile pool autoload is unavailable.")
 		return
-	var damage_per_bolt := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.55))
-	for bolt_index in range(6):
-		var horizontal_offset := (float(bolt_index) - 2.5) * 44.0
+	var volley_bonus := _skill_bonus_ranks(&"volley")
+	var volley_mult := _skill_damage_mult(&"volley", 0.18)
+	var bolt_count := 6 + int(volley_bonus / 2)
+	var damage_per_bolt := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.55 * volley_mult))
+	var half_span := float(bolt_count - 1) * 0.5
+	for bolt_index in range(bolt_count):
+		var horizontal_offset := (float(bolt_index) - half_span) * 44.0
 		var landing_position := center + Vector2(horizontal_offset, 0.0)
 		var spawn_position := landing_position + Vector2(
 			(float(bolt_index % 3) - 1.0) * 30.0,
@@ -1465,9 +1509,15 @@ func use_potion() -> bool:
 
 
 func play_pickup_animation(pickup_kind: StringName = &"scrap", floating_text: String = "") -> void:
-	_pickup_anim_duration = 0.42 if pickup_kind == &"potion" else 0.36
+	_pickup_anim_duration = 0.44 if pickup_kind in [&"potion", &"soul"] else 0.36
 	_pickup_anim_time = _pickup_anim_duration
-	_pickup_anim_color = Color("ff657a") if pickup_kind == &"potion" else Color("ffd666")
+	_pickup_anim_color = (
+		Color("88deff")
+		if pickup_kind == &"soul"
+		else Color("ff657a")
+		if pickup_kind == &"potion"
+		else Color("ffd666")
+	)
 	if _pickup_tween != null and _pickup_tween.is_running():
 		_pickup_tween.kill()
 	_pickup_y_offset = 0.0
@@ -1520,11 +1570,11 @@ func _show_healing_effect() -> void:
 func build_run_record() -> Dictionary:
 	return {
 		"max_health": max_health,
-		"attack_damage": maxi(
-			roundi(attack_damage * _sword_damage_multiplier),
-			roundi(attack_damage * _crossbow_damage_multiplier)
-		),
+		"attack_damage": attack_damage,
 		"move_speed": movement_speed,
+		"sword_damage_multiplier": _sword_damage_multiplier,
+		"crossbow_damage_multiplier": _crossbow_damage_multiplier,
+		"skill_upgrades": _skill_upgrade_levels.duplicate(true),
 		"weapon_archetypes": ["dungeon_edge", "warden_crossbow"],
 	}
 

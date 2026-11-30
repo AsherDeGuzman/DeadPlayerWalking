@@ -399,10 +399,10 @@ func _run_tests() -> void:
 	main.call("_show_workshop", false, 0, false)
 	await process_frame
 	var workshop_screen := main.get("_screen_root") as Control
-	var unaffordable_weapon_purchase := _find_button(workshop_screen, "30  /  BUY")
+	var unaffordable_weapon_purchase := _find_button(workshop_screen, "50  /  BUY")
 	_expect(unaffordable_weapon_purchase != null and unaffordable_weapon_purchase.disabled, "Weapon upgrades should be visible but unaffordable without currency.")
-	_expect(_contains_label(workshop_screen, "+12% sword damage"), "Weapon upgrades should display their descriptions.")
-	_expect(_contains_label(workshop_screen, "+12% bolt damage"), "Both weapon upgrade descriptions should be displayed.")
+	_expect(_contains_label(workshop_screen, "+16% sword damage"), "Weapon upgrades should display their descriptions.")
+	_expect(_contains_label(workshop_screen, "+16% bolt damage"), "Both weapon upgrade descriptions should be displayed.")
 	var upgrade_card := workshop_screen.find_child("UpgradeCard", true, false) as PanelContainer
 	var upgrade_card_style := upgrade_card.get_theme_stylebox("panel") as StyleBoxTexture if upgrade_card != null else null
 	_expect(
@@ -888,7 +888,9 @@ func _run_tests() -> void:
 				skill_test_target.global_position = player.global_position + Vector2(60.0, 0.0)
 				player.set_locked_target(skill_test_target)
 			var position_before_skill := player.global_position
-			_expect(player.activate_skill(skill_index), "Skill %s should activate when its weapon is equipped." % skill_id)
+			_expect(not player.is_skill_unlocked(skill_id) and not player.activate_skill(skill_index), "New profiles should keep skill %s locked until unlocked with Souls." % skill_id)
+			player._skill_upgrade_levels[String(skill_id)] = 1
+			_expect(player.activate_skill(skill_index), "Skill %s should activate when unlocked and its weapon is equipped." % skill_id)
 			if skill_id in [&"rending_dash", &"phantom_vault", &"spinning_blade"] and skill_test_target != null:
 				_expect(
 					player._active_skill_aim_direction.dot(
@@ -1941,11 +1943,11 @@ func _run_tests() -> void:
 				if boss != null and floor_index == 9:
 					_expect(boss.boss_id == &"hollow_warden", "Floor ten should spawn the final boss.")
 					_expect(
-						boss.max_health == 500,
+						boss.max_health == 2400,
 						"The final boss should use its fixed floor-ten maximum health without scaling to the player."
 					)
 					_expect(
-						boss.attack_damage == 20,
+						boss.attack_damage == 42,
 						"The final boss should use its fixed floor-ten attack damage without scaling to the player."
 					)
 					boss.begin_attack_telegraph(&"rift_volley")
@@ -2090,6 +2092,7 @@ func _run_tests() -> void:
 				)
 				if echo != null:
 					var echo_art := echo.get_node("Art") as Sprite2D
+					var echo_anim := echo.get_node_or_null("Animation") as AnimatedSprite2D
 					_expect(
 						echo.max_health == int(saved_snapshot.get("max_health", 100))
 						and echo.attack_damage == int(saved_snapshot.get("attack_damage", 10))
@@ -2098,23 +2101,28 @@ func _run_tests() -> void:
 					)
 					_expect(
 						echo_art.texture.resource_path.contains("Asset 09")
-						and echo_art.scale.y >= 0.09
+						and echo_anim != null
+						and echo_anim.visible
+						and echo_anim.sprite_frames != null
+						and echo_anim.sprite_frames.has_animation("move_left")
+						and echo_anim.sprite_frames.has_animation("move_right")
+						and echo_anim.sprite_frames.has_animation("move_up")
+						and echo_anim.sprite_frames.has_animation("move_down")
 						and (echo.get_node("CollisionShape2D").shape as CircleShape2D).radius == 22.0,
-						"Previous Selves should keep their supplied character art, enlarged with a matching collider."
+						"Previous Selves should animate across all four cardinal directions with a matching collider."
 					)
 					echo.velocity = Vector2.LEFT * echo.movement_speed
 					echo._facing = Vector2.LEFT
 					echo._previous_self_animation_time = 0.0
 					echo._update_previous_self_animation(0.1)
-					var first_walk_pose := echo_art.position
-					echo._update_previous_self_animation(0.1)
 					_expect(
-						echo_art.flip_h and not echo_art.position.is_equal_approx(first_walk_pose),
-						"The original PreviousSelf art should bob through its walk cycle and flip while pursuing left."
+						echo_anim.animation == &"move_left" and not echo_anim.flip_h,
+						"PreviousSelf should play its dedicated move_left animation while pursuing left."
 					)
 					echo.velocity = Vector2.ZERO
 					echo._facing = Vector2.UP
 					echo._update_previous_self_animation(0.1)
+					_expect(echo_anim.animation == &"idle_up", "PreviousSelf should play idle_up when stopped facing up.")
 					_expect(echo._has_crossbow, "A previous self should use its saved crossbow archetype.")
 					echo.target = null
 					for enemy_node in _get_active_combatants(room_enemies):

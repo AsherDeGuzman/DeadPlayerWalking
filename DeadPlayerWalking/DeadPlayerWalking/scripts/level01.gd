@@ -7,6 +7,7 @@ signal pause_requested
 signal floor_cleared(floor_number: int)
 signal potion_collected(stack_count: int)
 signal scrap_collected(amount: int)
+signal soul_collected(amount: int)
 
 @export var player_scene: PackedScene
 @export var enemy_scene: PackedScene
@@ -31,6 +32,7 @@ var run_stats: Dictionary = {}
 var saved_echoes: Array[Dictionary] = []
 var run_number: int = 1
 var points_total: int = 0
+var souls_total: int = 0
 
 var _player: RunnerController
 var _hud: CanvasLayer
@@ -107,12 +109,14 @@ func begin_run(
 	stats: Dictionary,
 	echoes: Array[Dictionary],
 	new_run_number: int,
-	starting_points: int
+	starting_points: int,
+	starting_souls: int = 0
 ) -> void:
 	run_stats = stats.duplicate(true)
 	saved_echoes = echoes.duplicate(true)
 	run_number = new_run_number
 	points_total = starting_points
+	souls_total = starting_souls
 	_floor_index = 0
 	_room_index = 0
 	_transition_pending = false
@@ -126,6 +130,10 @@ func begin_run(
 	_hud.call("set_health", _player.health, _player.max_health)
 	_hud.call("set_weapon", _player.get_current_weapon_name(), _player.get_current_weapon_id())
 	_hud.call("set_points", points_total)
+	if _hud.has_method("set_souls"):
+		_hud.call("set_souls", souls_total)
+	if _hud.has_method("set_skill_unlocks"):
+		_hud.call("set_skill_unlocks", run_stats.get("skill_upgrades", {}))
 	_load_current_room()
 
 
@@ -166,6 +174,12 @@ func set_points_total(value: int) -> void:
 	points_total = maxi(0, value)
 	if _hud != null:
 		_hud.call("set_points", points_total)
+
+
+func set_souls_total(value: int) -> void:
+	souls_total = maxi(0, value)
+	if _hud != null and _hud.has_method("set_souls"):
+		_hud.call("set_souls", souls_total)
 
 
 func show_floor_reward(floor_number: int, reward: int) -> void:
@@ -212,6 +226,7 @@ func _load_current_room() -> void:
 	_current_room.exit_entered.connect(_on_room_exit_entered)
 	_current_room.potion_collected.connect(_on_potion_collected)
 	_current_room.scrap_collected.connect(_on_scrap_collected)
+	_current_room.soul_collected.connect(_on_soul_collected)
 	_current_room.boss_encounter_started.connect(_on_boss_encounter_started)
 	_current_room.boss_health_changed.connect(_hud.set_boss_health)
 	_current_room.boss_defeated.connect(_on_boss_defeated)
@@ -390,6 +405,10 @@ func _on_potion_collected(stack_count: int) -> void:
 
 func _on_scrap_collected(amount: int) -> void:
 	scrap_collected.emit(amount)
+
+
+func _on_soul_collected(amount: int) -> void:
+	soul_collected.emit(amount)
 
 
 func _on_player_died() -> void:

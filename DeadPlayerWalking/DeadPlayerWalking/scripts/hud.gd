@@ -4,6 +4,7 @@ const HUD_VITALS_MEDALLION := preload("res://ASSETS/UI ASSETS/HUD/Hud Vitals Med
 const HUD_HEALTH_FRAME := preload("res://ASSETS/UI ASSETS/HUD/Hud Health Frame 9Slice.png")
 const HUD_INFO_PILL := preload("res://ASSETS/UI ASSETS/HUD/Hud Info Pill 9Slice.png")
 const HUD_SCRAP_EMBLEM := preload("res://ASSETS/UI ASSETS/HUD/Hud Scrap Emblem.png")
+const HUD_SOUL_EMBLEM := preload("res://ASSETS/PICKUPS AND GAMEPLAY ASSETS/Soul Currency/Soul — HUD Emblem.png")
 const HUD_PAUSE_BUTTON := preload("res://ASSETS/UI ASSETS/HUD/Hud Pause Button.png")
 const WEAPON_ICON_ATLAS := preload("res://ASSETS/WEAPON ASSETS/Asset 16 — Weapon inventory icons.png")
 const SKILL_ICON_ATLAS := preload("res://ASSETS/SKILL ASSETS/SKILL ICONS.jpg")
@@ -25,6 +26,7 @@ signal skill_pressed(skill_index: int)
 
 var _health_label: Label
 var _points_label: Label
+var _souls_label: Label
 var _floor_number_label: Label
 var _floor_name_label: Label
 var _room_number_label: Label
@@ -38,6 +40,8 @@ var _weapon_pill: NinePatchRect
 var _zone_pill: NinePatchRect
 var _scrap_pill: NinePatchRect
 var _scrap_emblem: TextureRect
+var _soul_pill: NinePatchRect
+var _soul_emblem: TextureRect
 var _pause_icon: TextureRect
 var _skill_bar: Control
 var _skill_bar_frame: Panel
@@ -59,6 +63,7 @@ var _skill_max_cooldowns_by_weapon: Dictionary = {
 	&"dungeon_edge": [3.2, 7.0, 10.0],
 	&"warden_crossbow": [3.4, 7.0, 12.0],
 }
+var _skill_unlock_levels: Dictionary = {}
 var _touch_controls: TouchControls
 var _screen: Control
 var _boss_panel: Control
@@ -78,6 +83,7 @@ var _health_ratio := 1.0
 var _health_chip_ratio := 1.0
 var _previous_health := -1
 var _previous_points := -1
+var _previous_souls := -1
 var _boss_health_ratio := 1.0
 var _boss_chip_ratio := 1.0
 var _zone_status_seconds_remaining := 0.0
@@ -221,6 +227,23 @@ func _build_top_right_status_overlay() -> void:
 	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_apply_label_shadow(_points_label, Color(0.0, 0.0, 0.0, 0.9), 1)
 	_scrap_pill.add_child(_points_label)
+
+	_soul_pill = _create_nine_patch("SoulPill", HUD_INFO_PILL, 18, 14, 18, 14)
+	_soul_pill.modulate = Color(0.86, 0.94, 1.0, 0.92)
+	_hud_root.add_child(_soul_pill)
+
+	_soul_emblem = TextureRect.new()
+	_soul_emblem.name = "SoulEmblem"
+	_soul_emblem.texture = HUD_SOUL_EMBLEM
+	_soul_emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_soul_emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_soul_emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_soul_pill.add_child(_soul_emblem)
+
+	_souls_label = _create_hud_value("SoulValue", "0", 17, Color("a6e3ff"))
+	_souls_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_label_shadow(_souls_label, Color(0.0, 0.0, 0.0, 0.9), 1)
+	_soul_pill.add_child(_souls_label)
 
 	_pause_button = Button.new()
 	_pause_button.name = "PauseButton"
@@ -502,6 +525,20 @@ func set_points(value: int) -> void:
 		pop.tween_property(_points_label, "scale", Vector2.ONE, 0.24).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 
 
+func set_souls(value: int) -> void:
+	if _souls_label == null:
+		return
+	var safe_value := maxi(0, value)
+	var increased := _previous_souls >= 0 and safe_value > _previous_souls
+	_previous_souls = safe_value
+	_souls_label.text = str(safe_value)
+	if increased:
+		_souls_label.pivot_offset = _souls_label.size * 0.5
+		_souls_label.scale = Vector2.ONE * 1.32
+		var pop := create_tween()
+		pop.tween_property(_souls_label, "scale", Vector2.ONE, 0.28).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+
+
 func set_potion_count(count: int) -> void:
 	if _touch_controls != null:
 		_touch_controls.set_potion_count(count)
@@ -702,6 +739,11 @@ func set_weapon(display_name: String, weapon_id: StringName) -> void:
 	_update_skill_slots()
 
 
+func set_skill_unlocks(skill_levels: Dictionary) -> void:
+	_skill_unlock_levels = skill_levels.duplicate(true)
+	_update_skill_slots()
+
+
 func set_skill_state(weapon_id: StringName, cooldowns: Array[float]) -> void:
 	_skill_cooldowns_by_weapon[weapon_id] = cooldowns.duplicate()
 	var definitions := RunnerController.get_skill_definitions(weapon_id)
@@ -811,6 +853,14 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 	_points_label.size = Vector2(64.0, 34.0) * s
 	_update_points_font_size()
 
+	_soul_pill.position = Vector2(viewport_size.x - 178.0 * s, 62.0 * s)
+	_soul_pill.size = Vector2(114.0, 34.0) * s
+	_soul_emblem.position = Vector2(11.0, 5.0) * s
+	_soul_emblem.size = Vector2(24.0, 24.0) * s
+	_souls_label.position = Vector2(38.0, 3.0) * s
+	_souls_label.size = Vector2(64.0, 28.0) * s
+	_souls_label.add_theme_font_size_override("font_size", maxi(11, roundi(16.0 * s)))
+
 	_zone_pill.position = Vector2(viewport_size.x - 420.0 * s, 14.0 * s)
 	_zone_pill.size = Vector2(236.0, 42.0) * s
 	_floor_number_label.position = Vector2(12.0, 8.0) * s
@@ -897,15 +947,34 @@ func _update_skill_slots() -> void:
 func _update_skill_cooldown_visuals() -> void:
 	if _skill_icons.is_empty():
 		return
+	var definitions := RunnerController.get_skill_definitions(_active_weapon_id)
 	var cooldowns: Array = _skill_cooldowns_by_weapon.get(_active_weapon_id, [0.0, 0.0, 0.0])
 	var max_cds: Array = _skill_max_cooldowns_by_weapon.get(_active_weapon_id, [1.0, 1.0, 1.0])
 	var accent: Color = SKILL_SLOT_ACCENTS.get(_active_weapon_id, Color("ff4c64"))
+	var s := get_viewport().get_visible_rect().size.x / 1280.0
 	for skill_index in range(_skill_icons.size()):
+		var skill_id_str := str(definitions[skill_index]["id"]) if skill_index < definitions.size() else ""
+		var unlocked := int(_skill_unlock_levels.get(skill_id_str, 0)) > 0
 		var remaining := float(cooldowns[skill_index]) if skill_index < cooldowns.size() else 0.0
 		var max_cd := maxf(0.1, float(max_cds[skill_index]) if skill_index < max_cds.size() else 1.0)
 		var on_cooldown := remaining > 0.0
 		var overlay := _skill_cooldown_overlays[skill_index]
 		var icon := _skill_icons[skill_index]
+		if not unlocked:
+			overlay.visible = true
+			overlay.position = icon.position
+			overlay.size = icon.size
+			overlay.color = Color(0.02, 0.018, 0.036, 0.84)
+			icon.modulate = Color(0.32, 0.30, 0.38, 0.82)
+			_skill_slots[skill_index].color = Color("16121c")
+			_skill_cooldown_labels[skill_index].visible = true
+			_skill_cooldown_labels[skill_index].text = "LOCKED"
+			_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
+			_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("96a6b8"))
+			if skill_index < _skill_buttons.size():
+				_skill_buttons[skill_index].tooltip_text = "%s — LOCKED (Unlock with Souls in Forge)" % str(definitions[skill_index]["name"])
+			continue
+		overlay.color = Color(0.02, 0.015, 0.035, 0.78)
 		overlay.visible = on_cooldown
 		if on_cooldown:
 			var frac := clampf(remaining / max_cd, 0.0, 1.0)
@@ -915,6 +984,8 @@ func _update_skill_cooldown_visuals() -> void:
 		icon.modulate = Color(0.58, 0.56, 0.62, 1.0) if on_cooldown else Color.WHITE
 		_skill_slots[skill_index].color = Color("181018") if on_cooldown else accent.darkened(0.45)
 		_skill_cooldown_labels[skill_index].visible = on_cooldown
+		_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(17.0 * s)))
+		_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("fff3db"))
 		if on_cooldown:
 			_skill_cooldown_labels[skill_index].text = (
 				"%.1f" % remaining if remaining < 1.0 else str(ceili(remaining))

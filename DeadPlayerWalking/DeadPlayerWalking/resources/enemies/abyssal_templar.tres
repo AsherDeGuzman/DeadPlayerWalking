@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyArchetype" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy_archetype.gd" id="1_archetype"]
+
+[resource]
+script = ExtResource("1_archetype")
+archetype_id = &"abyssal_templar"
+display_name = "ABYSSAL TEMPLAR"
+animation_profile = &"abyssal_templar"
+maximum_health = 115
+attack_damage = 22
+movement_speed = 96.0
+detection_range = 640.0
+attack_range = 78.0
+preferred_attack_distance = 56.0
+attack_cooldown = 0.95
+is_ranged = false

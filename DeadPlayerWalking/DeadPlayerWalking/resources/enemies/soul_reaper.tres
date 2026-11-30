@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="EnemyArchetype" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://scripts/enemy_archetype.gd" id="1_archetype"]
+
+[resource]
+script = ExtResource("1_archetype")
+archetype_id = &"soul_reaper"
+display_name = "SOUL REAPER"
+animation_profile = &"soul_reaper"
+maximum_health = 90
+attack_damage = 19
+movement_speed = 104.0
+detection_range = 680.0
+attack_range = 440.0
+preferred_attack_distance = 220.0
+attack_cooldown = 1.45
+is_ranged = true

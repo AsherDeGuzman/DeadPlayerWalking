@@ -56,6 +56,7 @@ const EFFECT_PATHS: Dictionary = {
 	"chest_spawn": "res://assets/audio/chest_spawn.wav",
 	"chest_open": "res://assets/audio/chest_open.wav",
 	"scrap_pickup": "res://assets/audio/scrap_pickup.wav",
+	"soul_pickup": "res://assets/audio/soul_pickup.wav",
 }
 const SFX_CHANNEL_COUNT := 8
 const GENERATED_SAMPLE_RATE := 22050
@@ -324,6 +325,10 @@ func _create_generated_wave(effect_name: String, loop: bool = false) -> AudioStr
 			start_frequency = 220.0
 			end_frequency = 58.0
 			duration = 0.24
+		"soul_pickup":
+			start_frequency = 520.0
+			end_frequency = 1180.0
+			duration = 0.34
 
 	var sample_count := roundi(float(GENERATED_SAMPLE_RATE) * duration)
 	var pcm_data := PackedByteArray()

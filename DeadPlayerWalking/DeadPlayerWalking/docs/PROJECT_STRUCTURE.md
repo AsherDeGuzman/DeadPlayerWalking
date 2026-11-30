@@ -12,10 +12,16 @@ ASSETS/
 |-- FLOOR OBSTACLE ASSETS/
 |-- Floor 5 Reveal Cutscenes/
 |-- ORDINARY ENEMY ASSETS/
+|   |-- Floor 10 Unique Mobs/
+|   |   |-- Abyssal Templar/
+|   |   `-- Soul Reaper/
+|   `-- Previous Self/
 |-- PICKUPS AND GAMEPLAY ASSETS/
+|   `-- Soul Currency/
 |-- PLAYER ASSETS/
 |-- SKILL ASSETS/
 |   |-- Crossbow Phantom Vault/
+|   |-- Skill Upgrade Icons/
 |   `-- Sword Rending Dash/
 |-- UI ASSETS/
 |   |-- HUD/
@@ -50,11 +56,11 @@ tests/
 - `DungeonRoom` pairs each floor with its cutscene-aligned irregular map silhouette from `scripts/dungeon/floor_map_profiles.gd`, rendering bespoke irregular map art from `ASSETS/FLOOR MAP ASSETS/`, building 1:1 non-box polygon perimeter collisions in `WorldGeometry/IrregularBoundary`, and placing floor-themed obstacles from `ASSETS/FLOOR OBSTACLE ASSETS/`.
 - `scenes/dungeon/room.tscn` exposes six ordinary-enemy slots, a boss slot, three PreviousSelf slots, and three grave slots in the saved Scene Dock tree. Room logic configures these placeholders rather than dynamically creating echo/grave nodes.
 - `scenes/actors/player.tscn` authors the crossbow reload progress bar shown beside the player; mob archer scenes do not contain this indicator.
-- `scenes/actors/previous_self.tscn` keeps the supplied PreviousSelf character artwork, which is enlarged and animated by its movement script.
-- `BasicEnemy` and `DungeonBoss` scenes use supplied sprite sheets for animated combat states; `DungeonBoss` on Floor 10 (`THE HOLLOW WARDEN`) loads its full frame-by-frame animation pack from `ASSETS/BOSS ASSETS/Hollow Warden/` (`Idle`, `Walk`, `RiftVolley`, `SigilBurst`, `SanguineSweep`, `AbyssalCharge`, `Hurt`, `Death`) and pairs every boss skill, aura, projectile bolt, and Phase 2 Enrage with 8-frame animated VFX from `ASSETS/VISUAL EFFECTS ASSETS/Boss Skills/`.
-- `RunnerController` (`scripts/player.gd`) replaces Skill 1 on both weapons with aimed dash skills backed by dedicated 8-frame character animations, directional 8-frame VFX overlays, and custom gothic skill icons: Sword Skill 1 `RENDING DASH` (`ASSETS/SKILL ASSETS/Sword Rending Dash/`) mutilates enemies in rapid multi-hit slashes while dashing toward the aimed direction, and Crossbow Skill 1 `PHANTOM VAULT` (`ASSETS/SKILL ASSETS/Crossbow Phantom Vault/`) performs an agile emerald spectral vault-dash while firing a 3-bolt fan and piercing finisher bolt mid-dash.
-- `RunManager` persists each death's floor, room, and room-local position so a later run places that PreviousSelf at its grave site instead of a fixed floor.
-- `resources/enemies/` configures the deterministic skeleton, aggressive-creature, and ranged-archer archetypes and their combat tuning.
+- `scenes/actors/previous_self.tscn` plays its dedicated 4-direction (`Down`, `Left`, `Right`, `Up`) frame-by-frame move, idle, and attack animation pack from `ASSETS/ORDINARY ENEMY ASSETS/Previous Self/` and inherits the fallen character's exact unlocked skills and rank levels to cast against the player in combat.
+- `BasicEnemy` and `DungeonBoss` scenes use supplied sprite sheets for animated combat states; Floor 10 pre-boss rooms exclusively spawn two stronger unique elite mobs (`Abyssal Templar` and `Soul Reaper`, configured in `resources/enemies/abyssal_templar.tres` and `resources/enemies/soul_reaper.tres`) backed by frame-by-frame animation packs in `ASSETS/ORDINARY ENEMY ASSETS/Floor 10 Unique Mobs/`, while Floor 10's boss (`THE HOLLOW WARDEN`) loads its full frame-by-frame animation pack from `ASSETS/BOSS ASSETS/Hollow Warden/` (`Idle`, `Walk`, `RiftVolley`, `SigilBurst`, `SanguineSweep`, `AbyssalCharge`, `Hurt`, `Death`) and pairs every boss skill, aura, projectile bolt, and Phase 2 Enrage with 8-frame animated VFX from `ASSETS/VISUAL EFFECTS ASSETS/Boss Skills/`.
+- `RunnerController` (`scripts/player.gd`) starts all 6 skills locked on new profiles until unlocked via Soul currency in the Forge Workshop (`SKILLS (SOULS)` tab), and replaces Skill 1 on both weapons with aimed dash skills backed by dedicated 8-frame character animations, directional 8-frame VFX overlays, and custom gothic skill icons: Sword Skill 1 `RENDING DASH` (`ASSETS/SKILL ASSETS/Sword Rending Dash/`) mutilates enemies in rapid multi-hit slashes while dashing toward the aimed direction, and Crossbow Skill 1 `PHANTOM VAULT` (`ASSETS/SKILL ASSETS/Crossbow Phantom Vault/`) performs an agile emerald spectral vault-dash while firing a 3-bolt fan and piercing finisher bolt mid-dash.
+- `RunManager` starts new survivors at fragile peasant stats (`60 HP / 5 ATK / 185 SPD`) with zero unlocked skills, escalates Scrap stat-upgrade costs progressively per rank, tracks the rare `SOUL` currency (10% regular mob drop, 25% Floor 10 elite drop via `scenes/dungeon/soul_pickup.tscn` + `scripts/dungeon/soul_pickup.gd` using frame-by-frame drop/idle/pickup sheets in `ASSETS/PICKUPS AND GAMEPLAY ASSETS/Soul Currency/`), and persists progressive Skill Mastery unlocks/ranks (`1 / 2 / 4 / 7 / 11` Souls) displayed in the dual-tab Forge Workshop (`ASSETS/SKILL ASSETS/Skill Upgrade Icons/`) alongside each death's PreviousSelf echo location, weapon multipliers, and unlocked skill ranks.
+- `resources/enemies/` configures the deterministic skeleton, aggressive-creature, ranged-archer, and Floor 10 unique elite (`abyssal_templar`, `soul_reaper`) archetypes and their combat tuning.
 - `scenes/projectiles/` contains the independent crossbow projectile scene.
 - `scenes/ui/` contains the HUD CanvasLayer and its `UI > Screen` grouping, including the authored `FloorTransition` (`FloorCutsceneController`) cutscene subtree driven by `scripts/ui/floor_cutscene.gd` and the bespoke per-floor illustrations in `ASSETS/FLOOR CUTSCENE ASSETS/`, atmospheric ember overlay in `ASSETS/VISUAL EFFECTS ASSETS/`, and gothic floor crest in `ASSETS/UI ASSETS/`. The in-game HUD (`scripts/hud.gd`) removes the legacy full-width top header bar and renders floating gothic overlays (top-left character vitals medallion, health bar, and weapon pill; top-right floor/room pill, scrap counter pill, and pause medallion; top-center boss bar and combat toasts; and bottom skill bar) sourced from `ASSETS/UI ASSETS/HUD/`.
 - `scenes/core/main.tscn` and `scripts/main.gd` render all overhauled menus (Profile Registry, Main Title Sanctuary, Forge Workshop / Permanent Upgrades, Run Summary, Settings, Pause Menu, Abandon Confirmation, and Tutorial Card) using the dark-gothic backdrops, 9-slice frames, forged buttons, sigil, and ornamental dividers organized under `ASSETS/UI ASSETS/Menus/`.

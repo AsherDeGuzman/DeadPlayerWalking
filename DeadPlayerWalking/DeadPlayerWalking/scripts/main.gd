@@ -91,6 +91,7 @@ var _screen_layer: CanvasLayer
 var _screen_root: Control
 var _overlay_layer: CanvasLayer
 var _is_between_runs := false
+var _workshop_tab := "stats"
 var _pause_layer: CanvasLayer
 var _pause_root: Control
 var _is_paused := false
@@ -320,7 +321,8 @@ func _start_run() -> void:
 		_run_manager.get_player_stats(),
 		_run_manager.get_echo_records(),
 		run_number,
-		int(_run_manager.get_progress_snapshot()["points"])
+		int(_run_manager.get_progress_snapshot()["points"]),
+		int(_run_manager.get_progress_snapshot()["souls"])
 	)
 
 
@@ -348,7 +350,8 @@ func _start_tutorial_demo() -> void:
 		_run_manager.get_player_stats(),
 		_run_manager.get_echo_records(),
 		maxi(1, _run_manager.attempts + 1),
-		int(progress_snapshot["points"])
+		int(progress_snapshot["points"]),
+		int(progress_snapshot["souls"])
 	)
 	var demo_player := _stage.get_node("Player") as RunnerController
 	var demo_room := _stage.get_current_room()
@@ -371,6 +374,8 @@ func _connect_stage_signals() -> void:
 		_stage.floor_cleared.connect(_on_stage_floor_cleared)
 	if not _stage.scrap_collected.is_connected(_on_stage_scrap_collected):
 		_stage.scrap_collected.connect(_on_stage_scrap_collected)
+	if not _stage.soul_collected.is_connected(_on_stage_soul_collected):
+		_stage.soul_collected.connect(_on_stage_soul_collected)
 	if not _stage.choice_requested.is_connected(_on_choice_requested):
 		_stage.choice_requested.connect(_on_choice_requested)
 	if not _stage.pause_requested.is_connected(_toggle_pause):
@@ -396,6 +401,13 @@ func _on_stage_scrap_collected(amount: int) -> void:
 	_stage.set_points_total(_run_manager.points)
 
 
+func _on_stage_soul_collected(amount: int) -> void:
+	var awarded := _run_manager.award_souls(amount)
+	if awarded <= 0 or _stage == null:
+		return
+	_stage.set_souls_total(_run_manager.souls)
+
+
 func _on_run_finished(completed: bool, reward: int, total_points: int, recorded_echo: bool) -> void:
 	_audio_manager.set_music_theme("victory" if completed else "death")
 	_resume_run_audio()
@@ -416,6 +428,8 @@ func _on_run_finished(completed: bool, reward: int, total_points: int, recorded_
 
 func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = false) -> void:
 	_clear_screen()
+	_tutorial_button.visible = false
+	_profile_button.visible = false
 	_is_between_runs = between_runs
 	var background_path := WORKSHOP_BACKGROUND_PATH
 	if between_runs:
@@ -424,27 +438,27 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 
 	var workshop_panel := _make_panel(_screen_root, Vector2(56, 30), Vector2(1168, 660))
 	var workshop_content := _panel_content(workshop_panel)
+	var snapshot: Dictionary = _run_manager.get_progress_snapshot()
+	var points := int(snapshot["points"])
+	var souls := int(snapshot["souls"])
 	if between_runs:
 		var is_victory := _last_outcome_text == "LEVEL COMPLETE"
-		var accent_color := Color("58c499") if is_victory else Color("ff4c64")
-		_add_label(workshop_content, "RUN SUMMARY  /  ATTEMPT %02d" % int(_run_manager.get_progress_snapshot()["attempts"]), Vector2(34, 34), Vector2(396, 26), 13, Color("e3b57f"))
+		var souls_earned := _run_manager.get_last_run_souls_earned()
+		_add_label(workshop_content, "RUN SUMMARY  /  ATTEMPT %02d" % int(snapshot["attempts"]), Vector2(34, 34), Vector2(396, 26), 13, Color("e3b57f"))
 		var outcome_title := "FACILITY CLEARED" if is_victory else "SURVIVOR LOST"
-		var outcome_detail := "OBJECTIVE REACHED  /  +%d SCRAP" % reward if is_victory else "HEALTH DEPLETED  /  +%d SCRAP" % reward
+		var outcome_detail := (
+			"OBJECTIVE REACHED  /  +%d SCRAP  ·  +%d SOULS" % [reward, souls_earned]
+			if is_victory
+			else "HEALTH DEPLETED  /  +%d SCRAP  ·  +%d SOULS" % [reward, souls_earned]
+		)
 		var outcome_color := Color("b9e2c6") if is_victory else Color("f2b0a6")
 		_add_label(workshop_content, outcome_title, Vector2(32, 68), Vector2(404, 58), 36, outcome_color)
 		_add_ornamental_divider(workshop_content, "OutcomeDivider", Vector2(32, 130), Vector2(376, 24))
-		_add_label(workshop_content, outcome_detail, Vector2(34, 162), Vector2(396, 30), 14, Color("ffd494"))
+		_add_label(workshop_content, outcome_detail, Vector2(34, 162), Vector2(396, 30), 13, Color("ffd494"))
 
-		var summary_box := _make_panel(workshop_content, Vector2(32, 206), Vector2(394, 142))
+		var summary_box := _make_panel(workshop_content, Vector2(32, 206), Vector2(394, 150))
 		var summary_content := _panel_content(summary_box)
-		_add_label(
-			summary_content,
-			"ECHO STATUS",
-			Vector2(18, 12),
-			Vector2(342, 20),
-			11,
-			Color("b098a0")
-		)
+		_add_label(summary_content, "ECHO STATUS", Vector2(18, 12), Vector2(342, 20), 11, Color("b098a0"))
 		_add_label(
 			summary_content,
 			"PREVIOUS SELF RECORDED" if recorded_echo else "NO NEW ECHO RECORDED",
@@ -456,132 +470,246 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 		_add_color_rect(summary_content, "SummarySep", Vector2(18, 68), Vector2(342, 1), Color("462936"))
 		_add_label(
 			summary_content,
-			"%s   ·   %d TOTAL SCRAP" % ["PREVIOUS SELF RECORDED" if recorded_echo else "NO NEW ECHO", int(_run_manager.points)],
-			Vector2(18, 80),
-			Vector2(342, 36),
-			12,
+			"%d SCRAP   ·   %d SOULS" % [points, souls],
+			Vector2(18, 82),
+			Vector2(342, 34),
+			14,
 			Color("dfd0d6")
 		)
 	else:
-		_add_label(workshop_content, "BETWEEN RUNS  /  FORGE ALTAR", Vector2(34, 56), Vector2(396, 26), 13, Color("e3b57f"))
-		_add_label(workshop_content, "PERMANENT\nUPGRADES", Vector2(32, 94), Vector2(398, 138), 50, Color("f6efe4"))
-		_add_ornamental_divider(workshop_content, "WorkshopDivider", Vector2(32, 240), Vector2(376, 26))
-		_add_label(workshop_content, "Spend scrap now. Every forge blessing permanently strengthens all future descents.", Vector2(34, 276), Vector2(382, 74), 15, Color("cfb09e"))
+		_add_label(workshop_content, "BETWEEN RUNS  /  FORGE ALTAR", Vector2(34, 52), Vector2(396, 26), 13, Color("e3b57f"))
+		_add_label(workshop_content, "PERMANENT\nUPGRADES", Vector2(32, 88), Vector2(398, 138), 50, Color("f6efe4"))
+		_add_ornamental_divider(workshop_content, "WorkshopDivider", Vector2(32, 232), Vector2(376, 26))
+		_add_label(
+			workshop_content,
+			"Spend Scrap to strengthen body & weapons. Spend rare Souls (10% mob drop) to awaken your combat skills.",
+			Vector2(34, 268),
+			Vector2(382, 84),
+			14,
+			Color("cfb09e")
+		)
 
 	var card := _make_panel(workshop_content, Vector2(464, 24), Vector2(666, 594))
 	card.name = "UpgradeCard"
 	var card_content := _panel_content(card)
 
-	var snapshot: Dictionary = _run_manager.get_progress_snapshot()
-	var points := int(snapshot["points"])
-	_add_label(card_content, "AVAILABLE SCRAP", Vector2(24, 10), Vector2(220, 22), 11, Color("e3b57f"))
-	_add_label(card_content, "%d" % points, Vector2(24, 34), Vector2(240, 44), 34, Color("ffd28d"))
-	_add_label(card_content, "PERMANENT STATS & ARSENAL", Vector2(280, 42), Vector2(344, 26), 11, Color("9a868e"), HORIZONTAL_ALIGNMENT_RIGHT)
-	_add_color_rect(card_content, "CardHeaderRule", Vector2(22, 86), Vector2(604, 1), Color("3c2430"))
+	_add_label(card_content, "SCRAP", Vector2(22, 10), Vector2(120, 20), 10, Color("e3b57f"))
+	_add_label(card_content, "%d" % points, Vector2(22, 30), Vector2(126, 40), 28, Color("ffd28d"))
+	_add_label(card_content, "SOULS", Vector2(154, 10), Vector2(110, 20), 10, Color("86d6ff"))
+	_add_label(card_content, "%d" % souls, Vector2(154, 30), Vector2(116, 40), 28, Color("a6e3ff"))
 
-	var upgrades: Dictionary = snapshot["upgrades"]
-	var stats: Dictionary = _run_manager.get_player_stats()
-	var rows := [
-		{
-			"id": "health",
-			"detail": "+10 MAX HP  /  NOW %d" % int(stats["max_health"]),
-		},
-		{
-			"id": "damage",
-			"detail": "+2 BASE DAMAGE  /  NOW %d" % int(stats["attack_damage"]),
-		},
-		{
-			"id": "speed",
-			"detail": "+10 SPEED  /  NOW %d" % int(stats["move_speed"]),
-		},
-		{"id": "dungeon_edge", "detail": "+12%% SWORD DAMAGE  /  %.0f%% TOTAL" % (float(stats["sword_damage_multiplier"]) * 100.0)},
-		{"id": "warden_crossbow", "detail": "+12%% BOLT DAMAGE  /  %.0f%% TOTAL" % (float(stats["crossbow_damage_multiplier"]) * 100.0)},
-	]
+	var stats_tab_btn := _add_button(
+		card_content,
+		"STATS (SCRAP)",
+		Vector2(280, 22),
+		Vector2(166, 44),
+		Color.WHITE,
+		_set_workshop_tab.bind("stats"),
+		_workshop_tab == "stats"
+	)
+	stats_tab_btn.name = "StatsTabButton"
+	stats_tab_btn.add_theme_font_size_override("font_size", 11)
+	var skills_tab_btn := _add_button(
+		card_content,
+		"SKILLS (SOULS)",
+		Vector2(454, 22),
+		Vector2(170, 44),
+		Color.WHITE,
+		_set_workshop_tab.bind("skills"),
+		_workshop_tab == "skills"
+	)
+	skills_tab_btn.name = "SkillsTabButton"
+	skills_tab_btn.add_theme_font_size_override("font_size", 11)
+	if _workshop_tab == "skills":
+		skills_tab_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.72, 0.90, 1.0, 1.0)))
+	_add_color_rect(card_content, "CardHeaderRule", Vector2(22, 82), Vector2(604, 1), Color("3c2430"))
 
-	var row_y := 102.0
-	var row_step := 88.0
-	for row in rows:
-		var upgrade_id: String = row["id"]
-		var definition: Dictionary = PersistentRunManager.UPGRADE_DEFINITIONS[upgrade_id]
-		var level := int(upgrades[upgrade_id])
-		var maximum_level := int(PersistentRunManager.UPGRADE_MAX_LEVELS[upgrade_id])
-		var price := int(_run_manager.get_upgrade_cost(upgrade_id))
-		var maxed := _run_manager.is_upgrade_maxed(upgrade_id)
-		var can_afford := not maxed and points >= price
+	if _workshop_tab == "skills":
+		var skill_upgrades: Dictionary = snapshot["skill_upgrades"]
+		var skill_row_y := 94.0
+		var skill_row_step := 74.0
+		for skill_id in PersistentRunManager.SKILL_UPGRADE_ORDER:
+			var sdef: Dictionary = PersistentRunManager.SKILL_UPGRADE_DEFINITIONS[skill_id]
+			var slevel := int(skill_upgrades.get(skill_id, 0))
+			var smax := PersistentRunManager.SKILL_UPGRADE_MAX_LEVEL
+			var sprice := _run_manager.get_skill_upgrade_cost(skill_id)
+			var smaxed := _run_manager.is_skill_upgrade_maxed(skill_id)
+			var scan_afford := not smaxed and souls >= sprice
 
-		var row_bg := Panel.new()
-		row_bg.position = Vector2(14.0, row_y - 4.0)
-		row_bg.size = Vector2(616.0, 80.0)
-		row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var row_style := StyleBoxFlat.new()
-		row_style.bg_color = Color(0.048, 0.030, 0.044, 0.92) if can_afford else Color(0.032, 0.022, 0.032, 0.85)
-		row_style.border_color = Color("5e3442") if can_afford else Color("2c1e26")
-		row_style.set_border_width_all(1)
-		row_style.set_corner_radius_all(3)
-		row_bg.add_theme_stylebox_override("panel", row_style)
-		card_content.add_child(row_bg)
+			var srow_bg := Panel.new()
+			srow_bg.position = Vector2(14.0, skill_row_y - 3.0)
+			srow_bg.size = Vector2(616.0, 68.0)
+			srow_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var srow_style := StyleBoxFlat.new()
+			srow_style.bg_color = Color(0.038, 0.048, 0.072, 0.92) if scan_afford else Color(0.028, 0.026, 0.040, 0.86)
+			srow_style.border_color = Color("4a7fa8") if scan_afford else Color("2a2636")
+			srow_style.set_border_width_all(1)
+			srow_style.set_corner_radius_all(3)
+			srow_bg.add_theme_stylebox_override("panel", srow_style)
+			card_content.add_child(srow_bg)
 
-		var icon_frame := ColorRect.new()
-		icon_frame.position = Vector2(20.0, row_y + 13.0)
-		icon_frame.size = Vector2(52.0, 52.0)
-		icon_frame.color = Color("191019")
-		icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		card_content.add_child(icon_frame)
+			var sicon_frame := ColorRect.new()
+			sicon_frame.position = Vector2(20.0, skill_row_y + 7.0)
+			sicon_frame.size = Vector2(48.0, 48.0)
+			sicon_frame.color = Color("101624")
+			sicon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card_content.add_child(sicon_frame)
 
-		var upgrade_icon := TextureRect.new()
-		upgrade_icon.name = "%sIcon" % upgrade_id
-		var icon_texture := AtlasTexture.new()
-		icon_texture.atlas = UPGRADE_ICON_ATLAS
-		icon_texture.region = UPGRADE_ICON_REGIONS[upgrade_id]
-		upgrade_icon.texture = icon_texture
-		upgrade_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-		upgrade_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		upgrade_icon.stretch_mode = TextureRect.STRETCH_SCALE
-		upgrade_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		upgrade_icon.position = Vector2(22.0, row_y + 15.0)
-		card_content.add_child(upgrade_icon)
-		upgrade_icon.size = Vector2(48.0, 48.0)
+			var sicon := TextureRect.new()
+			sicon.name = "%sUpgradeIcon" % skill_id
+			sicon.texture = load(str(sdef["icon_path"])) as Texture2D
+			sicon.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			sicon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			sicon.stretch_mode = TextureRect.STRETCH_SCALE
+			sicon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			sicon.position = Vector2(22.0, skill_row_y + 9.0)
+			card_content.add_child(sicon)
+			sicon.custom_minimum_size = Vector2(44.0, 44.0)
+			sicon.size = Vector2(44.0, 44.0)
 
-		_add_label(
-			card_content,
-			"%s  /  %02d OF %02d" % [definition["name"], level, maximum_level],
-			Vector2(82, row_y),
-			Vector2(364, 22),
-			13,
-			Color("f0f0e4") if can_afford else Color("cdc7c4")
-		)
-		_add_label(card_content, row["detail"], Vector2(82, row_y + 22), Vector2(364, 20), 11, Color("d4c0b8"))
-		_add_label(card_content, str(definition["description"]), Vector2(82, row_y + 42), Vector2(364, 18), 10, Color("9e8e94"))
+			_add_label(
+				card_content,
+				"%s  /  LOCKED" % sdef["name"] if slevel == 0 else "%s  /  RANK %02d OF %02d" % [sdef["name"], slevel, smax],
+				Vector2(78, skill_row_y),
+				Vector2(368, 22),
+				12,
+				Color("dff4ff") if scan_afford else Color("c4cdd4")
+			)
+			_add_label(
+				card_content,
+				"%s  ·  UNLOCK TO USE (%s)" % [sdef["weapon"], sdef["description"]] if slevel == 0 else "%s  ·  %s" % [sdef["weapon"], sdef["description"]],
+				Vector2(78, skill_row_y + 22),
+				Vector2(368, 20),
+				10,
+				Color("9fc6de")
+			)
+			var sbar_bg := _add_color_rect(card_content, "%sSkillProgressBg" % skill_id, Vector2(78.0, skill_row_y + 48.0), Vector2(360.0, 5.0), Color("121a28"))
+			var sbar_ratio := clampf(float(slevel) / float(maxi(1, smax)), 0.0, 1.0)
+			_add_color_rect(
+				card_content,
+				"%sSkillProgressFill" % skill_id,
+				sbar_bg.position,
+				Vector2(sbar_bg.size.x * sbar_ratio, sbar_bg.size.y),
+				Color("f0c46c") if smaxed else Color("6ec8ff")
+			)
 
-		# Visual progress bar for upgrade tier
-		var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(82.0, row_y + 64.0), Vector2(356.0, 5.0), Color("1d121a"))
-		var bar_ratio := clampf(float(level) / float(maxi(1, maximum_level)), 0.0, 1.0)
-		_add_color_rect(
-			card_content,
-			"%sProgressFill" % upgrade_id,
-			bar_bg.position,
-			Vector2(bar_bg.size.x * bar_ratio, bar_bg.size.y),
-			Color("f0c46c") if maxed else Color("ff4c64")
-		)
+			var price_text := (
+				"MAXED"
+				if smaxed
+				else ("%d SOUL / UNLOCK" % sprice if slevel == 0 else ("%d SOUL / BUY" % sprice if sprice == 1 else "%d SOULS / BUY" % sprice))
+			)
+			var spurchase := _add_button(
+				card_content,
+				price_text,
+				Vector2(454, skill_row_y + 9),
+				Vector2(168, 44),
+				Color("31544b"),
+				_buy_skill_upgrade.bind(skill_id),
+				scan_afford
+			)
+			spurchase.add_theme_font_size_override("font_size", 11)
+			spurchase.disabled = smaxed or souls < sprice
+			if smaxed:
+				spurchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
+				spurchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
+			elif scan_afford:
+				spurchase.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.70, 0.90, 1.0, 1.0)))
+				spurchase.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.80, 0.94, 1.0, 1.0)))
+			skill_row_y += skill_row_step
+	else:
+		var upgrades: Dictionary = snapshot["upgrades"]
+		var stats: Dictionary = _run_manager.get_player_stats()
+		var rows := [
+			{"id": "health", "detail": "+20 MAX HP  /  NOW %d" % int(stats["max_health"])},
+			{"id": "damage", "detail": "+3 BASE DAMAGE  /  NOW %d" % int(stats["attack_damage"])},
+			{"id": "speed", "detail": "+10 SPEED  /  NOW %d" % int(stats["move_speed"])},
+			{"id": "dungeon_edge", "detail": "+16%% SWORD DAMAGE  /  %.0f%% TOTAL" % (float(stats["sword_damage_multiplier"]) * 100.0)},
+			{"id": "warden_crossbow", "detail": "+16%% BOLT DAMAGE  /  %.0f%% TOTAL" % (float(stats["crossbow_damage_multiplier"]) * 100.0)},
+		]
 
-		var purchase := _add_button(
-			card_content,
-			"MAXED" if maxed else "%d  /  BUY" % price,
-			Vector2(458, row_y + 12),
-			Vector2(164, 48),
-			Color("31544b"),
-			_buy_upgrade.bind(upgrade_id),
-			can_afford
-		)
-		purchase.disabled = maxed or points < price
-		if maxed:
-			purchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
-			purchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
-		elif can_afford:
-			purchase.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.75, 1.0, 0.88, 1.0)))
-			purchase.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.84, 1.0, 0.92, 1.0)))
-			purchase.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.65, 0.90, 0.80, 1.0)))
-		row_y += row_step
+		var row_y := 102.0
+		var row_step := 88.0
+		for row in rows:
+			var upgrade_id: String = row["id"]
+			var definition: Dictionary = PersistentRunManager.UPGRADE_DEFINITIONS[upgrade_id]
+			var level := int(upgrades[upgrade_id])
+			var maximum_level := int(PersistentRunManager.UPGRADE_MAX_LEVELS[upgrade_id])
+			var price := int(_run_manager.get_upgrade_cost(upgrade_id))
+			var maxed := _run_manager.is_upgrade_maxed(upgrade_id)
+			var can_afford := not maxed and points >= price
+
+			var row_bg := Panel.new()
+			row_bg.position = Vector2(14.0, row_y - 4.0)
+			row_bg.size = Vector2(616.0, 80.0)
+			row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			var row_style := StyleBoxFlat.new()
+			row_style.bg_color = Color(0.048, 0.030, 0.044, 0.92) if can_afford else Color(0.032, 0.022, 0.032, 0.85)
+			row_style.border_color = Color("5e3442") if can_afford else Color("2c1e26")
+			row_style.set_border_width_all(1)
+			row_style.set_corner_radius_all(3)
+			row_bg.add_theme_stylebox_override("panel", row_style)
+			card_content.add_child(row_bg)
+
+			var icon_frame := ColorRect.new()
+			icon_frame.position = Vector2(20.0, row_y + 13.0)
+			icon_frame.size = Vector2(52.0, 52.0)
+			icon_frame.color = Color("191019")
+			icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			card_content.add_child(icon_frame)
+
+			var upgrade_icon := TextureRect.new()
+			upgrade_icon.name = "%sIcon" % upgrade_id
+			var icon_texture := AtlasTexture.new()
+			icon_texture.atlas = UPGRADE_ICON_ATLAS
+			icon_texture.region = UPGRADE_ICON_REGIONS[upgrade_id]
+			upgrade_icon.texture = icon_texture
+			upgrade_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+			upgrade_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			upgrade_icon.stretch_mode = TextureRect.STRETCH_SCALE
+			upgrade_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			upgrade_icon.position = Vector2(22.0, row_y + 15.0)
+			card_content.add_child(upgrade_icon)
+			upgrade_icon.size = Vector2(48.0, 48.0)
+
+			_add_label(
+				card_content,
+				"%s  /  %02d OF %02d" % [definition["name"], level, maximum_level],
+				Vector2(82, row_y),
+				Vector2(364, 22),
+				13,
+				Color("f0f0e4") if can_afford else Color("cdc7c4")
+			)
+			_add_label(card_content, row["detail"], Vector2(82, row_y + 22), Vector2(364, 20), 11, Color("d4c0b8"))
+			_add_label(card_content, str(definition["description"]), Vector2(82, row_y + 42), Vector2(364, 18), 10, Color("9e8e94"))
+
+			var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(82.0, row_y + 64.0), Vector2(356.0, 5.0), Color("1d121a"))
+			var bar_ratio := clampf(float(level) / float(maxi(1, maximum_level)), 0.0, 1.0)
+			_add_color_rect(
+				card_content,
+				"%sProgressFill" % upgrade_id,
+				bar_bg.position,
+				Vector2(bar_bg.size.x * bar_ratio, bar_bg.size.y),
+				Color("f0c46c") if maxed else Color("ff4c64")
+			)
+
+			var purchase := _add_button(
+				card_content,
+				"MAXED" if maxed else "%d  /  BUY" % price,
+				Vector2(458, row_y + 12),
+				Vector2(164, 48),
+				Color("31544b"),
+				_buy_upgrade.bind(upgrade_id),
+				can_afford
+			)
+			purchase.disabled = maxed or points < price
+			if maxed:
+				purchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
+				purchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
+			elif can_afford:
+				purchase.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.75, 1.0, 0.88, 1.0)))
+				purchase.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.84, 1.0, 0.92, 1.0)))
+				purchase.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.65, 0.90, 0.80, 1.0)))
+			row_y += row_step
 
 	if between_runs:
 		var echoes := int(snapshot["echo_count"])
@@ -591,13 +719,29 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 		next_run_btn.add_theme_font_size_override("font_size", 15)
 		_add_button(workshop_content, "RETURN TO MAIN MENU", Vector2(32, 520), Vector2(394, 50), Color.WHITE, show_title_screen, false)
 	else:
-		_add_label(card_content, "CHARACTER COSTS 20 / 25 / 20  ·  WEAPONS 30 SCRAP PER LEVEL", Vector2(24, 548), Vector2(600, 24), 10, Color("a89a9e"))
+		var footer_text := (
+			"SKILL COSTS ESCALATE PER RANK: 1 / 2 / 4 / 7 / 11 SOULS  ·  10% MOB DROP"
+			if _workshop_tab == "skills"
+			else "UPGRADE COSTS ESCALATE WITH EVERY RANK  ·  DIE, FORGE, AND RETURN STRONGER"
+		)
+		_add_label(card_content, footer_text, Vector2(24, 548), Vector2(600, 24), 10, Color("a89a9e"))
 		var back_btn := _add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(32, 480), Vector2(394, 54), Color.WHITE, show_title_screen, false)
 		back_btn.add_theme_font_size_override("font_size", 14)
 
 
+func _set_workshop_tab(tab_name: String) -> void:
+	_workshop_tab = "skills" if tab_name == "skills" else "stats"
+	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+
+
 func _buy_upgrade(upgrade_id: String) -> void:
 	if _run_manager.purchase_upgrade(upgrade_id):
+		_audio_manager.play_sfx("upgrade_purchase")
+	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+
+
+func _buy_skill_upgrade(skill_id: String) -> void:
+	if _run_manager.purchase_skill_upgrade(skill_id):
 		_audio_manager.play_sfx("upgrade_purchase")
 	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
 
@@ -612,6 +756,8 @@ func _show_settings(paused: bool) -> void:
 		_show_pause_settings()
 		return
 	_clear_screen()
+	_tutorial_button.visible = false
+	_profile_button.visible = false
 	_create_screen_layer(WORKSHOP_BACKGROUND_PATH, 0.36)
 	var panel := _make_panel(_screen_root, Vector2(352, 98), Vector2(576, 524))
 	var content := _panel_content(panel)

@@ -27,3 +27,8 @@ texture = ExtResource("2_art")
 [node name="MobHealthBar" type="Node2D" parent="." unique_id=338408609]
 position = Vector2(0, -92)
 script = ExtResource("3_health_bar")
+
+[node name="Animation" type="AnimatedSprite2D" parent="." unique_id=1982411507]
+z_index = 1
+texture_filter = 1
+position = Vector2(0, -10)

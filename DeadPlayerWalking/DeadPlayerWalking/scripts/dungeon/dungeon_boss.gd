@@ -31,18 +31,20 @@ const TELEGRAPH_FAN_REGION := Rect2(80.0, 520.0, 680.0, 480.0)
 const TELEGRAPH_BURST_REGION := Rect2(970.0, 520.0, 420.0, 480.0)
 const BOSS_SKILL_IDS: Array[StringName] = [&"rift_volley", &"sigil_burst", &"sanguine_sweep", &"abyssal_charge"]
 const BOSS_SKILL_NAMES := ["RIFT VOLLEY", "SIGIL BURST", "SANGUINE SWEEP", "ABYSSAL CHARGE"]
-const SWEEP_RANGE := 330.0
-const SWEEP_HALF_ANGLE := 0.9
-const SIGIL_BURST_RADIUS := 92.0
-const ABYSSAL_CHARGE_SPEED := 680.0
+const SWEEP_RANGE := 370.0
+const SWEEP_HALF_ANGLE := 0.92
+const SIGIL_BURST_RADIUS := 108.0
+const ABYSSAL_CHARGE_SPEED := 760.0
 const ABYSSAL_CHARGE_DURATION := 0.30
-const ABYSSAL_CHARGE_CLEAVE_RADIUS := 118.0
-const BOSS_BASE_HEALTH := 230
-const BOSS_HEALTH_PER_FLOOR := 30
-const BOSS_BASE_DAMAGE := 11
-const BOSS_DAMAGE_PER_FLOOR := 1
-const BOSS_BASE_SPEED := 90.0
-const BOSS_SPEED_PER_FLOOR := 4.0
+const ABYSSAL_CHARGE_CLEAVE_RADIUS := 138.0
+const FINAL_BOSS_MAX_HEALTH := 2400
+const FINAL_BOSS_ATTACK_DAMAGE := 42
+const MID_BOSS_BASE_HEALTH := 550
+const MID_BOSS_HEALTH_PER_FLOOR := 100
+const MID_BOSS_BASE_DAMAGE := 16
+const MID_BOSS_DAMAGE_PER_FLOOR := 3
+const BOSS_BASE_SPEED := 118.0
+const BOSS_SPEED_PER_FLOOR := 5.0
 const HOLLOW_WARDEN_CELL_SIZE := 256.0
 const BOSS_ANIMATION_LAYOUT := {
 	"idle": {
@@ -183,21 +185,28 @@ func configure(
 	boss_id = &"hollow_warden" if is_final_boss else &"previous_self"
 	boss_name = "THE HOLLOW WARDEN" if is_final_boss else "THE PREVIOUS SELF"
 	var floor_steps := maxi(0, floor_number - 1)
-	max_health = maxi(1, BOSS_BASE_HEALTH + floor_steps * BOSS_HEALTH_PER_FLOOR)
-	attack_damage = maxi(1, BOSS_BASE_DAMAGE + floor_steps * BOSS_DAMAGE_PER_FLOOR)
-	var speed_cap := 150.0 if is_final_boss else 120.0
-	movement_speed = minf(BOSS_BASE_SPEED + float(floor_steps) * BOSS_SPEED_PER_FLOOR, speed_cap)
+	if is_final_boss:
+		max_health = FINAL_BOSS_MAX_HEALTH
+		attack_damage = FINAL_BOSS_ATTACK_DAMAGE
+		movement_speed = 160.0
+	else:
+		max_health = maxi(1, MID_BOSS_BASE_HEALTH + floor_steps * MID_BOSS_HEALTH_PER_FLOOR)
+		attack_damage = maxi(1, MID_BOSS_BASE_DAMAGE + floor_steps * MID_BOSS_DAMAGE_PER_FLOOR)
+		movement_speed = minf(BOSS_BASE_SPEED + float(floor_steps) * BOSS_SPEED_PER_FLOOR, 140.0)
 	health = max_health
 	_is_dying = false
 	_is_enraged = false
 	_windup_time = 0.0
-	_attack_cooldown = 1.0
+	_attack_cooldown = 0.85 if is_final_boss else 1.0
 	_skill_effect_time = 0.0
 	_hurt_anim_time = 0.0
 	_charge_time = 0.0
 	_charge_hit_applied = false
 	_next_skill_index = 0
 	collision_layer = 2
+	var body_shape := ($CollisionShape2D as CollisionShape2D).shape as CircleShape2D
+	if body_shape != null:
+		body_shape.radius = 46.0 if is_final_boss else 36.0
 	_hide_skill_telegraphs()
 	if is_instance_valid(_skill_vfx_sprite):
 		_skill_vfx_sprite.visible = false
@@ -205,8 +214,9 @@ func configure(
 		_world_skill_vfx_sprite.visible = false
 	if is_instance_valid(_aura_vfx_sprite):
 		_aura_vfx_sprite.visible = true
-		_aura_vfx_sprite.modulate = Color(1.0, 0.92, 0.96, 0.78)
+		_aura_vfx_sprite.modulate = Color(1.0, 0.92, 0.96, 0.82)
 		_aura_vfx_sprite.speed_scale = 1.0
+		_aura_vfx_sprite.scale = Vector2(0.96, 0.56) if is_final_boss else Vector2(0.68, 0.40)
 	if is_instance_valid(_art_sprite):
 		_update_art()
 	health_changed.emit(boss_name, health, max_health)
@@ -233,7 +243,7 @@ func begin_attack_telegraph(skill_id: StringName = &"") -> void:
 			push_error("Unknown boss skill requested: %s" % skill_id)
 			return
 		_next_skill_index = (_active_skill_index + 1) % skill_pool_size
-	_windup_duration = (0.72 if _is_enraged else 0.82) if is_final_boss else 1.0
+	_windup_duration = (0.62 if _is_enraged else 0.78) if is_final_boss else 0.92
 	if _active_skill_index == 1:
 		_windup_duration += 0.12
 	elif _active_skill_index == 2:
@@ -311,19 +321,20 @@ func take_damage(amount: int) -> void:
 func _trigger_phase_enrage() -> void:
 	_is_enraged = true
 	if is_instance_valid(_aura_vfx_sprite):
-		_aura_vfx_sprite.modulate = Color(1.0, 0.52, 0.62, 0.96)
-		_aura_vfx_sprite.speed_scale = 1.65
-		_aura_vfx_sprite.scale = Vector2(0.70, 0.42)
-	_play_local_skill_vfx("enrage_nova", Vector2(0.0, -10.0), 0.0, Vector2.ONE * 0.95)
+		_aura_vfx_sprite.modulate = Color(1.0, 0.48, 0.58, 0.98)
+		_aura_vfx_sprite.speed_scale = 1.75
+		_aura_vfx_sprite.scale = Vector2(1.22, 0.70) if is_final_boss else Vector2(0.84, 0.48)
+	_play_local_skill_vfx("enrage_nova", Vector2(0.0, -32.0), 0.0, Vector2.ONE * 1.38)
 	if _audio_manager != null:
 		_audio_manager.play_sfx("boss_entrance")
 
 
 func _physics_process(delta: float) -> void:
 	_aura_time += delta
-	var aura_pulse := (sin(_aura_time * (4.2 if _is_enraged else 2.4)) + 1.0) * 0.5
+	var aura_pulse := (sin(_aura_time * (4.4 if _is_enraged else 2.4)) + 1.0) * 0.5
+	var base_aura_scale := (0.20 if _is_enraged else 0.165) if is_final_boss else (0.135 if _is_enraged else 0.115)
 	_aura_sprite.modulate.a = (0.48 if _is_enraged else 0.30) + aura_pulse * 0.18
-	_aura_sprite.scale = Vector2.ONE * ((0.115 if _is_enraged else 0.095) + aura_pulse * 0.014)
+	_aura_sprite.scale = Vector2.ONE * (base_aura_scale + aura_pulse * 0.018)
 	if _skill_effect_time > 0.0:
 		_skill_effect_time = maxf(0.0, _skill_effect_time - delta)
 		_target_telegraph.modulate.a = _skill_effect_time / 0.3
@@ -362,7 +373,7 @@ func _physics_process(delta: float) -> void:
 	var distance := offset.length()
 	if distance > 0.01 and _windup_time <= 0.0:
 		_facing = offset.normalized()
-	var effective_speed := movement_speed * (1.18 if _is_enraged else 1.0)
+	var effective_speed := movement_speed * (1.24 if _is_enraged else 1.0)
 	velocity = offset.normalized() * effective_speed if (distance > 210.0 and _windup_time <= 0.0) else Vector2.ZERO
 	move_and_slide()
 	if _windup_time <= 0.0 and _hurt_anim_time <= 0.0:
@@ -370,14 +381,14 @@ func _physics_process(delta: float) -> void:
 	elif _animation_sprite != null:
 		_animation_sprite.modulate = Color("fff0d4") if _hit_flash > 0.0 else (Color("ffe0e6") if _is_enraged else Color.WHITE)
 
-	if _attack_cooldown <= 0.0 and _windup_time <= 0.0 and distance <= 640.0:
+	if _attack_cooldown <= 0.0 and _windup_time <= 0.0 and distance <= 680.0:
 		begin_attack_telegraph()
 	if _windup_time > 0.0:
 		_update_attack_telegraph()
 		_windup_time = maxf(0.0, _windup_time - delta)
 		if _windup_time <= 0.0:
 			_fire_attack()
-			_attack_cooldown = (1.35 if _is_enraged else 1.65) if is_final_boss else 2.0
+			_attack_cooldown = (0.94 if _is_enraged else 1.28) if is_final_boss else 1.65
 	queue_redraw()
 
 
@@ -441,11 +452,12 @@ func _fire_attack() -> void:
 func _fire_rift_volley() -> void:
 	if target == null or not is_instance_valid(target):
 		return
-	_play_local_skill_vfx("rift_volley", _attack_direction * 94.0 + Vector2(0.0, -14.0), _attack_direction.angle(), Vector2(0.72, 0.72))
+	var vfx_scale := Vector2(1.05, 1.05) if is_final_boss else Vector2(0.78, 0.78)
+	_play_local_skill_vfx("rift_volley", _attack_direction * 116.0 + Vector2(0.0, -34.0), _attack_direction.angle(), vfx_scale)
 	var spread := (
 		[-0.36, -0.18, 0.0, 0.18, 0.36]
 		if (is_final_boss and _is_enraged)
-		else [-0.2, 0.0, 0.2]
+		else [-0.22, 0.0, 0.22]
 		if is_final_boss
 		else [0.0]
 	)
@@ -458,13 +470,13 @@ func _fire_rift_volley() -> void:
 			get_parent(),
 			_attack_direction.rotated(angle),
 			attack_damage,
-			470.0,
-			640.0,
+			510.0 if is_final_boss else 470.0,
+			680.0,
 			"BossProjectile",
 			&"player"
 		)
 		if projectile != null:
-			projectile.global_position = global_position + _attack_direction * 34.0
+			projectile.global_position = global_position + _attack_direction * 46.0
 			if is_final_boss and projectile.has_method("set_boss_rift_visuals"):
 				projectile.call("set_boss_rift_visuals")
 
@@ -472,17 +484,17 @@ func _fire_rift_volley() -> void:
 func _fire_sigil_burst() -> void:
 	_target_telegraph.texture = _burst_telegraph_texture
 	_target_telegraph.global_position = _skill_target_position
-	_target_telegraph.scale = Vector2.ONE * 0.36
+	_target_telegraph.scale = Vector2.ONE * 0.42
 	_target_telegraph.modulate = Color.WHITE
 	_target_telegraph.visible = true
 	_skill_effect_time = 0.3
-	_play_world_skill_vfx("sigil_burst", _skill_target_position + Vector2(0.0, -28.0), 0.0, Vector2.ONE * 0.88)
+	_play_world_skill_vfx("sigil_burst", _skill_target_position + Vector2(0.0, -34.0), 0.0, Vector2.ONE * 1.12)
 	if is_instance_valid(target) and target.global_position.distance_to(_skill_target_position) <= SIGIL_BURST_RADIUS:
 		target.take_damage(attack_damage)
 
 
 func _fire_sanguine_sweep() -> void:
-	_play_local_skill_vfx("sanguine_sweep", _attack_direction * 82.0 + Vector2(0.0, -12.0), _attack_direction.angle(), Vector2.ONE * 0.92)
+	_play_local_skill_vfx("sanguine_sweep", _attack_direction * 106.0 + Vector2(0.0, -30.0), _attack_direction.angle(), Vector2.ONE * (1.24 if is_final_boss else 0.96))
 	if not is_instance_valid(target):
 		return
 	var offset := target.global_position - global_position
@@ -497,7 +509,7 @@ func _fire_sanguine_sweep() -> void:
 func _fire_abyssal_charge() -> void:
 	_charge_time = ABYSSAL_CHARGE_DURATION
 	_charge_hit_applied = false
-	_play_local_skill_vfx("abyssal_charge", _attack_direction * 46.0 + Vector2(0.0, -10.0), _attack_direction.angle(), Vector2.ONE * 0.88)
+	_play_local_skill_vfx("abyssal_charge", _attack_direction * 58.0 + Vector2(0.0, -28.0), _attack_direction.angle(), Vector2.ONE * 1.22)
 	if _audio_manager != null:
 		_audio_manager.play_sfx("dash")
 
@@ -547,7 +559,7 @@ func _create_telegraph_texture(region: Rect2) -> AtlasTexture:
 func _update_art() -> void:
 	_art_sprite.texture = FINAL_BOSS_ART if is_final_boss else PREVIOUS_SELF_ART
 	var art_size := _art_sprite.texture.get_size()
-	var target_height := 112.0 if is_final_boss else 98.0
+	var target_height := 206.0 if is_final_boss else 148.0
 	_art_sprite.scale = Vector2.ONE * target_height / art_size.y
 	if _animation_sprite != null:
 		if is_final_boss:
@@ -555,13 +567,13 @@ func _update_art() -> void:
 				_final_boss_frames = _build_hollow_warden_frames()
 			_animation_sprite.sprite_frames = _final_boss_frames
 			_animation_sprite.scale = Vector2.ONE * (target_height / 184.0)
-			_animation_sprite.position = Vector2(0.0, -24.0)
+			_animation_sprite.position = Vector2(0.0, -56.0)
 		else:
 			if _previous_self_frames == null:
 				_previous_self_frames = _build_previous_self_frames()
 			_animation_sprite.sprite_frames = _previous_self_frames
 			_animation_sprite.scale = Vector2.ONE * (target_height / 196.0)
-			_animation_sprite.position = Vector2.ZERO
+			_animation_sprite.position = Vector2(0.0, -20.0)
 		_art_sprite.visible = false
 		_play_animation("idle")
 
@@ -647,20 +659,23 @@ func _play_animation(animation_name: String) -> void:
 func _draw() -> void:
 	if _is_dying:
 		return
+	var ring_radius := 88.0 if is_final_boss else 68.0
+	var name_y := -136.0 if is_final_boss else -94.0
+	var skill_y := -152.0 if is_final_boss else -110.0
 	if is_attack_telegraphed():
 		var progress := 1.0 - _windup_time / _windup_duration
 		var telegraph_color := Color(1.0, 0.35, 0.50, 0.55 + progress * 0.45) if _is_enraged else Color(1.0, 0.75, 0.38, 0.45 + progress * 0.5)
-		draw_arc(Vector2.ZERO, 61.0 + progress * 12.0, 0.0, TAU, 40, telegraph_color, 4.0, true)
+		draw_arc(Vector2(0.0, -14.0 if is_final_boss else 0.0), ring_radius + progress * 16.0, 0.0, TAU, 44, telegraph_color, 4.5, true)
 	var font := ThemeDB.fallback_font
 	var title := "%s  [ENRAGED]" % boss_name if _is_enraged else boss_name
-	draw_string(font, Vector2(-104.0, -68.0), title, HORIZONTAL_ALIGNMENT_CENTER, 208.0, 10, Color("ff8fa2") if _is_enraged else Color("f5d9e8"))
+	draw_string(font, Vector2(-116.0, name_y), title, HORIZONTAL_ALIGNMENT_CENTER, 232.0, 11, Color("ff8fa2") if _is_enraged else Color("f5d9e8"))
 	if is_attack_telegraphed():
 		draw_string(
 			font,
-			Vector2(-110.0, -83.0),
+			Vector2(-120.0, skill_y),
 			BOSS_SKILL_NAMES[_active_skill_index],
 			HORIZONTAL_ALIGNMENT_CENTER,
-			220.0,
-			10,
+			240.0,
+			11,
 			Color("ff8996")
 		)
