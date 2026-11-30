@@ -275,8 +275,9 @@ func _run_tests() -> void:
 		and saved_level.get_node_or_null("Rooms/DungeonRoom/Enemies/DungeonBoss/SweepTelegraph") is Sprite2D
 		and saved_level.get_node_or_null("Player/ReloadIndicator") is ProgressBar
 		and saved_level.get_node_or_null("Rooms/DungeonRoom/Enemies/Enemy01/ReloadIndicator") == null
+		and saved_level.get_node_or_null("Rooms/DungeonRoom/Enemies/Enemy10/CollisionShape2D") is CollisionShape2D
 		and saved_level.get_node_or_null("Rooms/DungeonRoom/Enemies/PreviousSelf/Art") is Sprite2D,
-		"Potion effects, boss AOE markers, player reload feedback, and the original PreviousSelf art should be authored in the Scene Dock."
+		"Potion effects, boss AOE markers, ten enemy slots, player reload feedback, and PreviousSelf art should be authored in the Scene Dock."
 	)
 	_expect(
 		saved_level != null
@@ -461,19 +462,22 @@ func _run_tests() -> void:
 
 	var floor_definitions := Level01Controller.FLOOR_DEFINITIONS
 	var combat_balance_probe := FacilityEnemy.new()
+	var balance_player := RunnerController.new()
+	balance_player.movement_speed = 200.0
+	combat_balance_probe.configure_player(balance_player)
 	combat_balance_probe.configure_for_floor(1)
 	_expect(combat_balance_probe.max_health == 42, "Floor one enemy health should match the baseline tuning.")
 	_expect(combat_balance_probe.attack_damage == 8, "Floor one enemy damage should match the baseline tuning.")
 	_expect(
-		is_equal_approx(combat_balance_probe.movement_speed, 128.8),
-		"Melee enemies should pursue at 1.4 times their archetype speed."
+		is_equal_approx(combat_balance_probe.movement_speed, 210.0),
+		"Melee enemies should pursue at 5% above the current player's movement speed."
 	)
 	combat_balance_probe.configure_for_floor(10)
 	_expect(combat_balance_probe.max_health == 70, "Floor ten enemy health should rise gradually to the tested cap.")
 	_expect(combat_balance_probe.attack_damage == 12, "Floor ten enemy damage should stay near one-eighth of base player health.")
 	_expect(
-		is_equal_approx(combat_balance_probe.movement_speed, 166.6),
-		"Melee enemy speed should rise with floor depth while retaining the mobility multiplier."
+		is_equal_approx(combat_balance_probe.movement_speed, 210.0),
+		"Melee enemy speed should remain tied to the current player's speed on deeper floors."
 	)
 	var room_scaling_player := RunnerController.new()
 	room_scaling_player.max_health = 200
@@ -484,19 +488,24 @@ func _run_tests() -> void:
 	_expect(
 		combat_balance_probe.max_health == 62
 		and combat_balance_probe.attack_damage == 10
-		and is_equal_approx(combat_balance_probe.movement_speed, 153.8),
-		"Each entered room should add 1% of current player health, damage, and speed per room to mob stats."
+		and is_equal_approx(combat_balance_probe.movement_speed, 262.5),
+		"Room health and damage bonuses should apply while melee speed remains 5% above the player."
 	)
+	balance_player.free()
 	room_scaling_player.free()
 	combat_balance_probe.free()
 	_expect(floor_definitions.size() == 10, "The dungeon should define ten floors.")
 	var total_rooms := 0
 	var previous_room_count := 0
+	var expected_enemy_counts := [4, 4, 4, 6, 6, 6, 10, 10, 10, 3]
 	for floor_index in floor_definitions.size():
 		var definition := floor_definitions[floor_index] as FloorDefinition
 		_expect(definition.floor_number == floor_index + 1, "Floor definitions should be ordered.")
 		_expect(definition.room_count >= previous_room_count, "Room counts should not decrease on deeper floors.")
-		_expect(definition.base_enemy_count >= 1, "Each floor should have combat encounters.")
+		_expect(
+			definition.base_enemy_count == expected_enemy_counts[floor_index],
+			"Floors one through nine should use their requested per-room enemy counts."
+		)
 		_expect(
 			definition.healing_room_index >= 0
 			and definition.healing_room_index < definition.room_count
@@ -743,22 +752,196 @@ func _run_tests() -> void:
 		hud._health_segments.size() == 10 and hud._health_segment_width > 0.0,
 		"The Top HUD health bar should use its ten responsive segments."
 	)
-	var joystick_center: Vector2 = touch_controls.get_action_centers()["joystick"]
-	touch_controls.set_keyboard_movement(Vector2.RIGHT)
-	var keyboard_knob_position: Vector2 = touch_controls.call("_get_joystick_knob_position")
 	_expect(
-		is_equal_approx(
-			keyboard_knob_position.x - joystick_center.x,
-			TouchControls.JOYSTICK_RADIUS * touch_controls._layout_scale()
-		)
-		and is_equal_approx(keyboard_knob_position.y, joystick_center.y),
-		"The virtual joystick knob should follow keyboard movement without changing the movement input."
+		not touch_controls.get_action_centers().has("joystick")
+		and not touch_controls.has_method("get_movement_vector")
+		and not touch_controls.has_method("_get_joystick_knob_position"),
+		"The PC HUD should not create or process a virtual joystick."
 	)
-	touch_controls.set_keyboard_movement(Vector2.ZERO)
-	touch_controls.call("_handle_press", joystick_center + Vector2(50.0, 0.0), -3)
-	_expect(touch_controls.get_movement_vector().x > 0.7, "The lower-left virtual joystick should return directional movement.")
-	touch_controls.call("_handle_release", -3)
-	_expect(touch_controls.get_movement_vector() == Vector2.ZERO, "Releasing the virtual joystick should clear movement.")
+	var skill_bar := hud.find_child("SkillBar", true, false) as Control
+	var first_skill_icon := hud.find_child("SkillIcon1", true, false) as TextureRect
+	var skill_animation := player.get_node("SkillAnimation") as AnimatedSprite2D
+	var skill_slash_effect := player.get_node("SkillSlashEffect") as Sprite2D
+	var skill_spin_ring := player.get_node("SkillSpinRing") as Line2D
+	_expect(
+		skill_bar != null
+		and first_skill_icon != null
+		and first_skill_icon.texture is AtlasTexture
+		and (first_skill_icon.texture as AtlasTexture).atlas.resource_path.contains("SKILL ICONS")
+		and skill_animation.sprite_frames.get_frame_count("skill_quick_slash") == 8
+		and skill_animation.sprite_frames.get_frame_count("skill_spinning_blade") == 8
+		and skill_animation.sprite_frames.get_frame_count("skill_ground_impact") == 8,
+		"The sword skill bar should show supplied icons and all three eight-frame skill animations."
+	)
+	var skill_test_position := player.global_position
+	var skill_test_target := stage.get_current_room().get_node_or_null("Enemies/Enemy01") as FacilityEnemy
+	var skill_test_secondary_target := stage.get_current_room().get_node_or_null("Enemies/Enemy02") as FacilityEnemy
+	var skill_target_position := skill_test_target.global_position if skill_test_target != null else Vector2.ZERO
+	var skill_target_health := skill_test_target.health if skill_test_target != null else 0
+	var skill_secondary_health := skill_test_secondary_target.health if skill_test_secondary_target != null else 0
+	if skill_test_target != null:
+		skill_test_target.set_physics_process(false)
+	if skill_test_secondary_target != null:
+		skill_test_secondary_target.set_physics_process(false)
+	player.global_position = Vector2(10000.0, 10000.0)
+	player._facing = Vector2.DOWN
+	player._update_facing_direction()
+	player.set_locked_target(null)
+	var manual_aim := Vector2(120.0, -80.0).normalized()
+	var cursor_aim := player._get_skill_aim_direction(player.global_position + manual_aim * 500.0)
+	_expect(
+		cursor_aim.dot(manual_aim) > 0.999,
+		"Unassisted sword-skill aim should follow the cursor direction."
+	)
+	if skill_test_target != null:
+		skill_test_target.global_position = player.global_position + Vector2(180.0, -40.0)
+		var snapped_aim := player._get_skill_aim_direction(
+			skill_test_target.global_position + Vector2(24.0, 0.0)
+		)
+		_expect(
+			snapped_aim.dot(
+				(skill_test_target.global_position - player.global_position).normalized()
+			) > 0.999,
+			"Sword-skill cursor aim should snap to a nearby enemy."
+		)
+		skill_test_target.global_position = skill_target_position
+	for weapon_index in range(2):
+		var weapon_id: StringName = &"dungeon_edge" if weapon_index == 0 else &"warden_crossbow"
+		var skill_definitions := RunnerController.get_skill_definitions(weapon_id)
+		for skill_index in range(skill_definitions.size()):
+			var skill_id: StringName = skill_definitions[skill_index]["id"]
+			var animation_name := StringName("skill_%s" % skill_id)
+			var skill_speed := float(RunnerController.SKILL_ANIMATION_SPEEDS[skill_id])
+			var effect_frame := 3 if skill_id == &"quick_slash" else 4
+			if skill_id == &"volley":
+				effect_frame = 5
+			if skill_id in [&"quick_slash", &"spinning_blade"] and skill_test_target != null:
+				skill_test_target.global_position = player.global_position + Vector2(0.0, 52.0)
+				player.set_locked_target(skill_test_target)
+			if skill_id == &"ground_impact" and skill_test_target != null:
+				skill_test_target.global_position = player.global_position + Vector2(60.0, 0.0)
+				player.set_locked_target(skill_test_target)
+			_expect(player.activate_skill(skill_index), "Skill %s should activate when its weapon is equipped." % skill_id)
+			if skill_id in [&"quick_slash", &"spinning_blade"] and skill_test_target != null:
+				_expect(
+					player._active_skill_aim_direction.dot(
+						(skill_test_target.global_position - player.global_position).normalized()
+					) > 0.999,
+					"Skill %s should prioritize the locked enemy when aiming." % skill_id
+				)
+			_expect(
+				skill_animation.animation == animation_name
+				and skill_animation.sprite_frames.get_frame_count(animation_name) == 8
+				and not (player.get_node("WeaponPivot/SwordSprite") as Sprite2D).visible
+				and not (player.get_node("WeaponPivot/CrossbowSprite") as Sprite2D).visible,
+				"Skill %s should play its supplied eight-frame animation." % skill_id
+			)
+			if skill_index == 0:
+				_expect(
+					(first_skill_icon.get_parent().get_node("CooldownOverlay") as ColorRect).visible,
+					"The active weapon skill icon should show its cooldown overlay."
+				)
+			await create_timer((float(effect_frame) + 0.2) / skill_speed).timeout
+			var impact_was_processed := (
+				player._active_skill_effect_frames.has("volley_3")
+				and player._active_skill_effect_frames.has("volley_5")
+				if skill_id == &"volley"
+				else player._active_skill_effect_frames.has(effect_frame)
+			)
+			_expect(impact_was_processed, "Skill %s should trigger its effect on the specified animation frame." % skill_id)
+			if skill_id == &"quick_slash" and skill_test_target != null:
+				await physics_frame
+				_expect(
+					skill_test_target.health < skill_target_health
+					and player._melee_shape.radius > 12.0
+					and player._melee_shape.height > player._current_weapon().hitbox_length
+					and player._melee_hitbox.position.length()
+					> player._current_weapon().hitbox_offset
+					and skill_slash_effect.visible,
+					"Quick Slash should use its enlarged aimed hitbox and show the expanded slash VFX."
+				)
+				skill_test_target.health = skill_target_health
+				skill_test_target._hit_flash = 0.0
+				skill_test_target.call("_update_health_bar")
+				player.set_locked_target(null)
+				skill_test_target.global_position = skill_target_position
+			if skill_id == &"spinning_blade" and skill_test_target != null:
+				var spin_center := (
+					player.global_position
+					+ player._active_skill_aim_direction * RunnerController.SPINNING_BLADE_AIM_OFFSET
+				)
+				var radial_knockback_direction := (
+					skill_test_target.global_position - spin_center
+				).normalized()
+				_expect(
+					skill_test_target.health < skill_target_health
+					and skill_spin_ring.visible
+					and skill_spin_ring.points.size() == 64
+					and skill_spin_ring.position.distance_to(
+						player._active_skill_aim_direction * RunnerController.SPINNING_BLADE_AIM_OFFSET
+					) < 0.1
+					and skill_test_target._knockback_time > 0.0
+					and skill_test_target._knockback_velocity.dot(radial_knockback_direction) > 0.0,
+					"Spinning Blade should damage, knock back, and show its aimed-area VFX."
+				)
+				skill_test_target.health = skill_target_health
+				skill_test_target._hit_flash = 0.0
+				skill_test_target._knockback_time = 0.0
+				skill_test_target._knockback_velocity = Vector2.ZERO
+				skill_test_target.call("_update_health_bar")
+				player.set_locked_target(null)
+				skill_test_target.global_position = skill_target_position
+			if skill_id == &"ground_impact" and skill_test_target != null:
+				_expect(
+					skill_test_target.health < skill_target_health
+					and skill_test_target._stun_time > 0.0,
+					"Ground Impact should damage and stun an enemy within its radius."
+				)
+				skill_test_target.health = skill_target_health
+				skill_test_target._hit_flash = 0.0
+				skill_test_target.call("_update_health_bar")
+				player.set_locked_target(null)
+				skill_test_target.global_position = skill_target_position
+			if skill_id == &"shadow_shot":
+				var shadow_projectile := stage.find_child("ShadowShot", true, false) as CrossbowProjectile
+				_expect(
+					shadow_projectile != null
+					and shadow_projectile._pierce_remaining == 4
+					and shadow_projectile._shadow_visuals
+					and shadow_projectile._trail.default_color == Color("f52c55"),
+					"Shadow Shot should spawn a piercing bolt with its red trail and impact style."
+				)
+				if shadow_projectile != null and skill_test_target != null and skill_test_secondary_target != null:
+					shadow_projectile._on_body_entered(skill_test_target)
+					var pierced_first_target := not shadow_projectile._resolved and shadow_projectile._pierce_remaining == 3
+					shadow_projectile._on_body_entered(skill_test_secondary_target)
+					_expect(
+						pierced_first_target
+						and not shadow_projectile._resolved
+						and shadow_projectile._pierce_remaining == 2
+						and skill_test_target.health < skill_target_health
+						and skill_test_secondary_target.health < skill_secondary_health,
+						"Shadow Shot should damage successive enemies without resolving at the first hit."
+					)
+					skill_test_target.health = skill_target_health
+					skill_test_target._hit_flash = 0.0
+					skill_test_target.call("_update_health_bar")
+					skill_test_secondary_target.health = skill_secondary_health
+					skill_test_secondary_target._hit_flash = 0.0
+					skill_test_secondary_target.call("_update_health_bar")
+			await create_timer(maxf(0.0, 8.0 / skill_speed - (float(effect_frame) + 0.2) / skill_speed + 0.08)).timeout
+			_expect(
+				player._active_skill_id.is_empty() and not player.activate_skill(skill_index),
+				"Skill %s should finish cleanly and reject reuse while on cooldown." % skill_id
+			)
+		if weapon_index == 0:
+			player.switch_weapon()
+	player.switch_weapon()
+	player.global_position = skill_test_position
+	if skill_test_target != null:
+		skill_test_target.set_physics_process(true)
+	if skill_test_secondary_target != null:
+		skill_test_secondary_target.set_physics_process(true)
 	player.request_dodge()
 	_expect(
 		is_equal_approx(player._dodge_cooldown, 3.0)
@@ -935,7 +1118,7 @@ func _run_tests() -> void:
 		"The top wall should have no unplanned gap left of its centered exit."
 	)
 	active_enemies = _get_active_combatants(enemies)
-	_expect(active_enemies.size() == 2, "The first room should spawn its configured enemies.")
+	_expect(active_enemies.size() == 4, "The first room should spawn its configured four enemies.")
 	_expect(not room.is_exit_unlocked(), "A room exit should stay locked while enemies remain.")
 	var first_enemy := active_enemies[0] as FacilityEnemy
 	var second_enemy := active_enemies[1] as FacilityEnemy
@@ -1064,6 +1247,13 @@ func _run_tests() -> void:
 	_expect(not (player.get_node("WeaponPivot/SwordSprite") as Sprite2D).visible, "Switching should hide the sword.")
 	_expect(touch_controls._attack_label == "BOLT", "The touch attack button should show the equipped weapon.")
 	_expect(_contains_label(stage, "WARDEN CROSSBOW"), "The HUD should show the selected weapon.")
+	_expect(
+		(first_skill_icon.texture as AtlasTexture).region == Rect2(455, 285, 490, 470)
+		and skill_animation.sprite_frames.get_frame_count("skill_quick_draw") == 8
+		and skill_animation.sprite_frames.get_frame_count("skill_volley") == 8
+		and skill_animation.sprite_frames.get_frame_count("skill_shadow_shot") == 8,
+		"Switching weapons should select the supplied crossbow icons and all three matching skill animations."
+	)
 
 	player.global_position = room.to_global(first_enemy.position + Vector2(0, -150))
 	first_enemy.set_physics_process(false)
@@ -1507,6 +1697,14 @@ func _run_tests() -> void:
 				visible_echo_count == (1 if echo_should_spawn else 0),
 				"Saved PreviousSelf should appear only in the floor and room where its source run ended."
 			)
+			var expected_enemy_count := (
+				1 if room.is_boss_encounter() else floor_definition.base_enemy_count
+			)
+			_expect(
+				room.get_remaining_enemy_count() == expected_enemy_count + visible_echo_count,
+				"Floor %d room %d should spawn its configured number of enemies."
+				% [floor_index + 1, room_index + 1]
+			)
 			var boss_animation: AnimatedSprite2D
 			if room.is_boss_encounter():
 				_expect(audio_manager._music_theme == &"boss", "Boss encounters should use their dedicated music theme.")
@@ -1863,9 +2061,9 @@ func _run_tests() -> void:
 		and scaling_enemy.attack_damage == roundi(12.0 * scaling_player.mob_stat_multiplier)
 		and is_equal_approx(
 			scaling_enemy.movement_speed,
-			minf(119.0 * 1.4 * scaling_player.mob_stat_multiplier, 400.0)
+			scaling_player.movement_speed * 1.05
 		),
-		"Ordinary mob health, damage, and speed should inherit the persistent upgrade multiplier (health %d, damage %d, speed %.1f, scale %.3f)."
+		"Ordinary mob health and damage should inherit upgrades while melee speed tracks the player (health %d, damage %d, speed %.1f, scale %.3f)."
 		% [
 			scaling_enemy.max_health,
 			scaling_enemy.attack_damage,
@@ -1969,7 +2167,7 @@ func _run_tests() -> void:
 	if _failed:
 		quit(1)
 	else:
-		print("PASS: GDD gameplay, UI/mobile systems, all room layouts, and the complete ten-floor run.")
+		print("PASS: GDD gameplay, PC controls, skill systems, all room layouts, and the complete ten-floor run.")
 		quit(0)
 
 

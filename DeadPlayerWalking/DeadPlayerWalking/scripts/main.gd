@@ -20,7 +20,7 @@ const TUTORIAL_STEPS := [
 	{
 		"target": "player",
 		"title": "MOVE & ATTACK",
-		"description": "Move with WASD / arrow keys or the mobile joystick. Press Space or STRIKE to attack.",
+		"description": "Move with WASD / arrow keys. Press Space or STRIKE to attack; use skill keys 1, 2, and 3 for equipped-weapon abilities.",
 	},
 	{
 		"target": "switch",

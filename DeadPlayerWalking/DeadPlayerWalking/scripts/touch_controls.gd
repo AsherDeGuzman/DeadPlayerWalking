@@ -7,20 +7,13 @@ signal dodge_pressed
 signal interact_pressed
 signal target_tapped(screen_position: Vector2)
 
-const JOYSTICK_RADIUS := 66.0
-const JOYSTICK_HIT_RADIUS := 102.0
 const HEALING_POTION_ICON := preload("res://ASSETS/PICKUPS AND GAMEPLAY ASSETS/Asset 34 — Healing pickup.png")
 
-var _movement_finger := -1
-var _movement_position := Vector2.ZERO
-var _mouse_movement_held := false
-var _keyboard_movement := Vector2.ZERO
 var _potion_count := 0
 var _dash_cooldown_remaining := 0.0
 var _dash_cooldown_duration := 3.0
 var _pressed_action := ""
 var _action_finger := -1
-var _joystick_art: Texture2D
 var _action_art: Texture2D
 var _attack_label := "STRIKE"
 
@@ -28,26 +21,10 @@ var _attack_label := "STRIKE"
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_joystick_art = load("res://ASSETS/UI ASSETS/Asset 44 — Mobile joystick.png") as Texture2D
 	_action_art = load("res://ASSETS/UI ASSETS/Asset 45 — Mobile action buttons.png") as Texture2D
 	get_viewport().size_changed.connect(queue_redraw)
-	if _joystick_art == null or _action_art == null:
-		push_error("Could not load the supplied mobile-control artwork.")
-
-
-func get_movement_vector() -> Vector2:
-	if _movement_finger == -1 and not _mouse_movement_held:
-		return Vector2.ZERO
-	var center := _joystick_center()
-	return ((_movement_position - center) / (JOYSTICK_RADIUS * _layout_scale())).limit_length(1.0)
-
-
-func set_keyboard_movement(movement: Vector2) -> void:
-	var normalized_movement := movement.limit_length(1.0)
-	if _keyboard_movement.is_equal_approx(normalized_movement):
-		return
-	_keyboard_movement = normalized_movement
-	queue_redraw()
+	if _action_art == null:
+		push_error("Could not load the supplied mobile action-button artwork.")
 
 
 func set_potion_count(count: int) -> void:
@@ -79,31 +56,16 @@ func _input(event: InputEvent) -> void:
 			_handle_press(touch.position, touch.index)
 		else:
 			_handle_release(touch.index)
-	elif event is InputEventScreenDrag:
-		var drag := event as InputEventScreenDrag
-		if drag.index == _movement_finger:
-			_movement_position = drag.position
-			queue_redraw()
 	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var mouse_button := event as InputEventMouseButton
 		if mouse_button.pressed:
 			_handle_press(mouse_button.position, -2)
 		else:
 			_handle_release(-2)
-	elif event is InputEventMouseMotion and _mouse_movement_held:
-		_movement_position = (event as InputEventMouseMotion).position
-		queue_redraw()
 
 
 func _handle_press(position: Vector2, finger: int) -> void:
 	var scale_factor := _layout_scale()
-	if position.distance_to(_joystick_center()) <= JOYSTICK_HIT_RADIUS * scale_factor and _movement_finger == -1:
-		_movement_finger = finger
-		_movement_position = position
-		_mouse_movement_held = finger == -2
-		queue_redraw()
-		return
-
 	if position.distance_to(_attack_center()) <= 56.0 * scale_factor:
 		_pressed_action = "attack"
 		_action_finger = finger
@@ -126,23 +88,10 @@ func _handle_press(position: Vector2, finger: int) -> void:
 
 
 func _handle_release(finger: int) -> void:
-	if finger == _movement_finger:
-		_movement_finger = -1
-		_mouse_movement_held = false
-		_movement_position = Vector2.ZERO
 	if finger == _action_finger:
 		_pressed_action = ""
 		_action_finger = -1
 	queue_redraw()
-
-
-func _joystick_center() -> Vector2:
-	return _joystick_center_for_size(get_viewport_rect().size)
-
-
-func _joystick_center_for_size(viewport_size: Vector2) -> Vector2:
-	var scale_factor := _layout_scale_for_size(viewport_size)
-	return Vector2(maxf(116.0 * scale_factor, viewport_size.x * 0.14), viewport_size.y - 132.0 * scale_factor)
 
 
 func _attack_center() -> Vector2:
@@ -184,7 +133,6 @@ func get_action_centers() -> Dictionary:
 func get_action_centers_for_size(viewport_size: Vector2) -> Dictionary:
 	var scale_factor := _layout_scale_for_size(viewport_size)
 	return {
-		"joystick": _joystick_center_for_size(viewport_size),
 		"attack": Vector2(viewport_size.x - 145.0 * scale_factor, viewport_size.y - 130.0 * scale_factor),
 		"switch": Vector2(viewport_size.x - 72.0 * scale_factor, viewport_size.y - 315.0 * scale_factor),
 		"dodge": Vector2(viewport_size.x - 72.0 * scale_factor, viewport_size.y - 205.0 * scale_factor),
@@ -197,34 +145,8 @@ func set_weapon(weapon_id: StringName) -> void:
 	queue_redraw()
 
 
-func _get_joystick_knob_position() -> Vector2:
-	var center := _joystick_center()
-	var joystick_radius := JOYSTICK_RADIUS * _layout_scale()
-	if _movement_finger != -1 or _mouse_movement_held:
-		return center + (_movement_position - center).limit_length(joystick_radius)
-	return center + _keyboard_movement * joystick_radius
-
-
 func _draw() -> void:
 	var scale_factor := _layout_scale()
-	var joystick_radius := JOYSTICK_RADIUS * scale_factor
-	var center := _joystick_center()
-	var knob_position := _get_joystick_knob_position()
-
-	if _joystick_art != null:
-		draw_texture_rect_region(
-			_joystick_art,
-			Rect2(center - Vector2.ONE * joystick_radius, Vector2.ONE * joystick_radius * 2.0),
-			Rect2(0.0, 0.0, 860.0, 860.0)
-		)
-		var knob_region := Rect2(1070.0, 178.0, 466.0, 530.0)
-		var knob_size := 49.0 * scale_factor
-		draw_texture_rect_region(
-			_joystick_art,
-			Rect2(knob_position - Vector2.ONE * knob_size * 0.5, Vector2.ONE * knob_size),
-			knob_region
-		)
-
 	_draw_action(_attack_center(), 62.0 * scale_factor, _attack_label, "attack", _pressed_action == "attack")
 	_draw_action(_weapon_switch_center(), 48.0 * scale_factor, "SWAP", "switch", _pressed_action == "weapon_switch")
 	_draw_action(_dodge_center(), 48.0 * scale_factor, "DASH", "dodge", _pressed_action == "dodge")

@@ -3,6 +3,7 @@ extends CanvasLayer
 const TOP_HUD_ART := preload("res://ASSETS/UI ASSETS/Top HUD@2x.png")
 const FLOOR_TRANSITION_ART := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Asset 42 — Floor transition effect.png")
 const WEAPON_ICON_ATLAS := preload("res://ASSETS/WEAPON ASSETS/Asset 16 — Weapon inventory icons.png")
+const SKILL_ICON_ATLAS := preload("res://ASSETS/SKILL ASSETS/SKILL ICONS.jpg")
 const TOP_HUD_REGION := Rect2(0.0, 0.0, 2548.0, 246.0)
 const WEAPON_ICON_REGIONS := {
 	&"dungeon_edge": Rect2(0.0, 0.0, 887.0, 887.0),
@@ -30,6 +31,16 @@ var _weapon_label: Label
 var _weapon_name_backdrop: ColorRect
 var _weapon_icon: TextureRect
 var _weapon_icon_backdrop: ColorRect
+var _skill_bar: Control
+var _skill_icons: Array[TextureRect] = []
+var _skill_cooldown_overlays: Array[ColorRect] = []
+var _skill_cooldown_labels: Array[Label] = []
+var _skill_key_labels: Array[Label] = []
+var _active_weapon_id: StringName = &"dungeon_edge"
+var _skill_cooldowns_by_weapon: Dictionary = {
+	&"dungeon_edge": [0.0, 0.0, 0.0],
+	&"warden_crossbow": [0.0, 0.0, 0.0],
+}
 var _touch_controls: TouchControls
 var _screen: Control
 var _boss_panel: Control
@@ -200,6 +211,51 @@ func _ready() -> void:
 	_touch_controls.weapon_switch_pressed.connect(func() -> void: weapon_switch_pressed.emit())
 	_touch_controls.dodge_pressed.connect(func() -> void: dodge_pressed.emit())
 	_touch_controls.interact_pressed.connect(func() -> void: interact_pressed.emit())
+
+	_skill_bar = Control.new()
+	_skill_bar.name = "SkillBar"
+	_skill_bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_screen.add_child(_skill_bar)
+	for skill_index in range(3):
+		var slot := ColorRect.new()
+		slot.name = "SkillSlot%d" % (skill_index + 1)
+		slot.color = Color("160f19")
+		slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_skill_bar.add_child(slot)
+
+		var icon := TextureRect.new()
+		icon.name = "SkillIcon%d" % (skill_index + 1)
+		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+		icon.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.add_child(icon)
+		_skill_icons.append(icon)
+
+		var cooldown_overlay := ColorRect.new()
+		cooldown_overlay.name = "CooldownOverlay"
+		cooldown_overlay.color = Color(0.02, 0.015, 0.03, 0.72)
+		cooldown_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		cooldown_overlay.visible = false
+		slot.add_child(cooldown_overlay)
+		_skill_cooldown_overlays.append(cooldown_overlay)
+
+		var key_label := _label(str(skill_index + 1), Vector2.ZERO, Vector2.ZERO, 12, Color("fff1d2"))
+		key_label.name = "KeyHint"
+		key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		key_label.add_theme_color_override("font_shadow_color", Color("160f19"))
+		key_label.add_theme_constant_override("shadow_offset_x", 1)
+		key_label.add_theme_constant_override("shadow_offset_y", 1)
+		slot.add_child(key_label)
+		_skill_key_labels.append(key_label)
+
+		var cooldown_label := _label("", Vector2.ZERO, Vector2.ZERO, 15, Color("fff1d2"))
+		cooldown_label.name = "CooldownLabel"
+		cooldown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		cooldown_label.visible = false
+		slot.add_child(cooldown_label)
+		_skill_cooldown_labels.append(cooldown_label)
+
 	get_viewport().size_changed.connect(_apply_responsive_layout)
 	_apply_responsive_layout()
 
@@ -376,6 +432,7 @@ func hide_floor_transition() -> void:
 
 
 func set_weapon(display_name: String, weapon_id: StringName) -> void:
+	_active_weapon_id = weapon_id
 	if _weapon_label != null:
 		_weapon_label.text = display_name.to_upper()
 		_weapon_label.add_theme_color_override(
@@ -389,6 +446,13 @@ func set_weapon(display_name: String, weapon_id: StringName) -> void:
 		_weapon_icon.texture = icon_texture
 	if _touch_controls != null:
 		_touch_controls.set_weapon(weapon_id)
+	_update_skill_slots()
+
+
+func set_skill_state(weapon_id: StringName, cooldowns: Array[float]) -> void:
+	_skill_cooldowns_by_weapon[weapon_id] = cooldowns.duplicate()
+	if weapon_id == _active_weapon_id:
+		_update_skill_slots()
 
 
 func get_touch_controls() -> TouchControls:
@@ -477,7 +541,54 @@ func _apply_responsive_layout() -> void:
 	_boss_label.size = Vector2(_boss_panel.size.x, 25.0 * scale_factor)
 	_boss_label.add_theme_font_size_override("font_size", roundi(14.0 * scale_factor))
 	_touch_controls.queue_redraw()
+	_layout_skill_bar(viewport_size, scale_factor)
 	_layout_floor_transition(viewport_size)
+
+
+func _update_skill_slots() -> void:
+	if _skill_icons.is_empty():
+		return
+	var definitions := RunnerController.get_skill_definitions(_active_weapon_id)
+	var cooldowns: Array = _skill_cooldowns_by_weapon.get(_active_weapon_id, [0.0, 0.0, 0.0])
+	for skill_index in range(_skill_icons.size()):
+		if skill_index >= definitions.size():
+			continue
+		var definition: Dictionary = definitions[skill_index]
+		var icon_texture := AtlasTexture.new()
+		icon_texture.atlas = SKILL_ICON_ATLAS
+		icon_texture.region = definition["icon"]
+		_skill_icons[skill_index].texture = icon_texture
+		var slot := _skill_icons[skill_index].get_parent() as ColorRect
+		slot.tooltip_text = str(definition["name"])
+		var remaining := float(cooldowns[skill_index]) if skill_index < cooldowns.size() else 0.0
+		var on_cooldown := remaining > 0.0
+		_skill_cooldown_overlays[skill_index].visible = on_cooldown
+		_skill_cooldown_labels[skill_index].visible = on_cooldown
+		_skill_cooldown_labels[skill_index].text = str(ceili(remaining)) if on_cooldown else ""
+
+
+func _layout_skill_bar(viewport_size: Vector2, scale_factor: float) -> void:
+	if _skill_bar == null:
+		return
+	var slot_size := 58.0 * scale_factor
+	var gap := 9.0 * scale_factor
+	var total_width := slot_size * 3.0 + gap * 2.0
+	_skill_bar.position = Vector2((viewport_size.x - total_width) * 0.5, viewport_size.y - slot_size - 18.0 * scale_factor)
+	_skill_bar.size = Vector2(total_width, slot_size)
+	for skill_index in range(_skill_icons.size()):
+		var slot := _skill_icons[skill_index].get_parent() as ColorRect
+		slot.position = Vector2(float(skill_index) * (slot_size + gap), 0.0)
+		slot.size = Vector2(slot_size, slot_size)
+		_skill_icons[skill_index].position = Vector2.ONE * (2.0 * scale_factor)
+		_skill_icons[skill_index].size = Vector2.ONE * (slot_size - 4.0 * scale_factor)
+		_skill_cooldown_overlays[skill_index].position = _skill_icons[skill_index].position
+		_skill_cooldown_overlays[skill_index].size = _skill_icons[skill_index].size
+		_skill_key_labels[skill_index].position = Vector2(3.0 * scale_factor, 1.0 * scale_factor)
+		_skill_key_labels[skill_index].size = Vector2(20.0 * scale_factor, 19.0 * scale_factor)
+		_skill_key_labels[skill_index].add_theme_font_size_override("font_size", maxi(9, roundi(12.0 * scale_factor)))
+		_skill_cooldown_labels[skill_index].position = Vector2.ZERO
+		_skill_cooldown_labels[skill_index].size = Vector2(slot_size, slot_size)
+		_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(15.0 * scale_factor)))
 
 
 func _layout_floor_transition(viewport_size: Vector2) -> void:

@@ -83,10 +83,12 @@ func _ready() -> void:
 	_player.dodge_started.connect(_audio_manager.play_sfx.bind("dash"))
 	_player.player_died.connect(_on_player_died)
 	_player.weapon_changed.connect(_hud.set_weapon)
+	_player.skill_state_changed.connect(_hud.set_skill_state)
 	_player.position = Vector2(640.0, 610.0)
 	_hud.call("set_health", _player.health, _player.max_health)
 	_hud.call("set_potion_count", _player.potion_count)
 	_hud.call("set_weapon", _player.get_current_weapon_name(), _player.get_current_weapon_id())
+	_hud.call("set_skill_state", _player.get_current_weapon_id(), _player.get_skill_cooldowns())
 	_hud.call("set_points", points_total)
 
 	if _touch_controls != null:

@@ -42,6 +42,13 @@ const EFFECT_PATHS: Dictionary = {
 	"defeat": "res://assets/audio/defeat.wav",
 	"ui": "res://assets/audio/ui_confirm.wav",
 	"echo": "res://assets/audio/echo.wav",
+	"skill_quick_draw": "res://assets/audio/skill_quick_draw.wav",
+	"skill_volley": "res://assets/audio/skill_volley.wav",
+	"skill_shadow_shot": "res://assets/audio/skill_shadow_shot.wav",
+	"skill_quick_slash": "res://assets/audio/skill_quick_slash.wav",
+	"skill_spinning_blade": "res://assets/audio/skill_spinning_blade.wav",
+	"skill_ground_impact": "res://assets/audio/skill_ground_impact.wav",
+	"skill_shadow_impact": "res://assets/audio/skill_shadow_impact.wav",
 }
 const SFX_CHANNEL_COUNT := 8
 const GENERATED_SAMPLE_RATE := 22050
@@ -254,6 +261,34 @@ func _create_generated_wave(effect_name: String, loop: bool = false) -> AudioStr
 			start_frequency = 118.0
 			end_frequency = 240.0
 			duration = 0.55
+		"skill_quick_draw":
+			start_frequency = 720.0
+			end_frequency = 260.0
+			duration = 0.16
+		"skill_volley":
+			start_frequency = 190.0
+			end_frequency = 680.0
+			duration = 0.42
+		"skill_shadow_shot":
+			start_frequency = 72.0
+			end_frequency = 410.0
+			duration = 0.62
+		"skill_quick_slash":
+			start_frequency = 540.0
+			end_frequency = 185.0
+			duration = 0.19
+		"skill_spinning_blade":
+			start_frequency = 340.0
+			end_frequency = 720.0
+			duration = 0.56
+		"skill_ground_impact":
+			start_frequency = 92.0
+			end_frequency = 46.0
+			duration = 0.7
+		"skill_shadow_impact":
+			start_frequency = 220.0
+			end_frequency = 58.0
+			duration = 0.24
 
 	var sample_count := roundi(float(GENERATED_SAMPLE_RATE) * duration)
 	var pcm_data := PackedByteArray()

@@ -383,3 +383,16 @@ VALIDATION
 - Godot 4.7.1 editor parse passed in a disposable copy.
 - The full ten-floor smoke suite passed with profile confirmation/cancel, deleting a non-active profile, resetting the active profile, blocking deletion during an active run, deleting all profiles, and confirming an empty profile list stays empty after reload.
 - Known Godot smoke-exit ObjectDB leak warning remains; no test assertions or parse errors failed.
+
+[2026-12-01 - Weapon Skills and PC Controls]
+The user requested six character skills using the supplied frame sequences/icons/SFX, dynamic movement/animations, and removal of the joystick for the PC game.
+
+IMPLEMENTATION
+- Added keyboard skills 1/2/3 with per-weapon cooldowns, supplied eight-frame animations, weapon-specific icon/cooldown HUD, and skill-state updates.
+- Implemented Quick Draw, two-burst Volley, piercing red-trail Shadow Shot, Quick Slash, Spinning Blade, and Ground Impact with area damage/stun.
+- Generated a transparent animation atlas from the supplied contact sheet, cropping out headings and frame labels. Added generated fallback SFX for each skill and unique red visuals/impact sound for Shadow Shot.
+- Removed virtual-joystick drawing and input; keyboard movement remains WASD/arrow keys. Updated tutorial, README, test guide, gameplay systems, implementation plan, and the master development prompt for PC-first controls.
+
+VALIDATION
+- Godot 4.7.1 isolated import and the complete smoke suite passed, including animation frame timing, cooldown rejection, melee/area damage, Ground Impact stun, successive piercing hits, skill icons, and the missing-joystick assertions.
+- The game uses synthesized fallback sounds because no source audio files are supplied. Godot 4.7.2 remains unavailable in this environment.

@@ -344,6 +344,26 @@ position = Vector2(960, 360)
 editable_children = true
 visible = false
 
+[node name="Enemy07" parent="Enemies" instance=ExtResource("3_enemy")]
+position = Vector2(320, 472)
+editable_children = true
+visible = false
+
+[node name="Enemy08" parent="Enemies" instance=ExtResource("3_enemy")]
+position = Vector2(640, 472)
+editable_children = true
+visible = false
+
+[node name="Enemy09" parent="Enemies" instance=ExtResource("3_enemy")]
+position = Vector2(960, 472)
+editable_children = true
+visible = false
+
+[node name="Enemy10" parent="Enemies" instance=ExtResource("3_enemy")]
+position = Vector2(640, 584)
+editable_children = true
+visible = false
+
 [node name="PreviousSelf" parent="Enemies" instance=ExtResource("4_echo")]
 position = Vector2(640, 240)
 editable_children = true

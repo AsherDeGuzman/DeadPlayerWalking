@@ -13,7 +13,8 @@ func spawn(
 	projectile_speed: float,
 	projectile_range: float,
 	projectile_name: String,
-	projectile_group: StringName
+	projectile_group: StringName,
+	pierce_count: int = 0
 ) -> CrossbowProjectile:
 	var projectile: CrossbowProjectile
 	if not _available.is_empty():
@@ -30,7 +31,8 @@ func spawn(
 		projectile_damage,
 		projectile_speed,
 		projectile_range,
-		projectile_group
+		projectile_group,
+		pierce_count
 	)
 	projectile.visible = true
 	projectile.set_physics_process(true)

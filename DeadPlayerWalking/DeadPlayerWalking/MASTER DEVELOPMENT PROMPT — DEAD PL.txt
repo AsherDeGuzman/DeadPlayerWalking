@@ -19,9 +19,9 @@ Programming language: GDScript
 
 Game type: 2D top-down action roguelike
 
-Primary platform: Mobile
+Primary platform: Windows PC (desktop)
 
-Additional development platform: Desktop for testing and debugging
+Optional secondary platform: Touch devices
 
 Visual direction: Dark fantasy pixel art
 
@@ -241,7 +241,7 @@ Pickup scenes:
 
 UI scenes:
 - HUD.tscn
-- MobileControls.tscn
+- TouchControls.gd (optional action buttons; no movement joystick)
 - HealthBar.tscn
 - BossHealthBar.tscn
 - WeaponIndicator.tscn
@@ -339,20 +339,17 @@ Requirements:
 - Collision with walls and obstacles.
 - Consistent movement speed.
 - Animation based on movement direction and state.
-Mobile controls:
+PC controls:
 
-Implement mobile-friendly controls.
+Use keyboard and mouse as the primary controls. Do not display or process a virtual movement joystick.
 
 Required controls:
-- Lower-left virtual joystick for movement.
-- Lower-right attack control.
-- Weapon-switch control.
-- Contextual interaction or exit control when appropriate.
-If dodge is included in the approved design, provide an appropriate control for it.
+- Keyboard movement and attacks.
+- Weapon switching and contextual interaction.
+- Skills bound to clear keyboard shortcuts, with visible icons and cooldowns.
+- Optional touch action controls may remain, but they must not add a movement joystick.
 
-Use Godot's input system and touch-compatible controls.
-
-Also provide keyboard and mouse controls for desktop testing.
+Use Godot's input system and preserve controller-independent gameplay behavior.
 
 Keep the control mapping configurable.
 
@@ -653,9 +650,9 @@ Victory:
 
 Display a clear completion state after defeating the Floor 10 boss.
 
-Mobile layout:
+PC layout:
 
-All UI must be designed for mobile aspect ratios.
+Design primarily for a 16:9 desktop viewport and support the project's other landscape sizes.
 
 Use anchors and containers rather than hardcoded screen coordinates wherever possible.
 
@@ -839,20 +836,19 @@ Suggested desktop mappings:
 - Melee attack: Left Mouse Button / designated keyboard key.
 - Ranged attack: Right Mouse Button / designated keyboard key.
 - Weapon switch: Q / designated keyboard key.
+- Skills: 1 / 2 / 3.
 - Pause: Escape.
-Mobile:
-- Virtual joystick.
+Optional touch actions:
 - Attack button.
 - Weapon switch button.
 - Contextual interaction button.
 - Optional dodge button only if included in the final design.
-Desktop controls are primarily for development and testing.
 
-Mobile controls remain the primary target.
+PC controls are the primary supported experience.
 
 20. PERFORMANCE AND MOBILE OPTIMIZATION
 
-Optimize for mobile hardware.
+Optimize for desktop hardware while avoiding unnecessary per-frame work and allocations.
 
 Requirements:
 - Avoid unnecessary per-frame processing.
@@ -912,9 +908,10 @@ Boss tests:
 - Boss attacks have readable telegraphs.
 - Floor 10 boss triggers correctly.
 - Defeating the final boss triggers victory.
-Mobile tests:
-- Touch controls register input.
-- Virtual joystick moves the player.
+PC controls and optional touch tests:
+- Keyboard movement works and no virtual joystick is drawn or processed.
+- Skill hotkeys, weapon-specific icons, cooldown feedback, and animation timing work.
+- Remaining touch action controls register input.
 - Attack controls work.
 - Weapon switching works.
 - HUD scales across supported aspect ratios.
@@ -990,20 +987,20 @@ Completion condition:
 
 The player can complete the complete 10-floor gameplay loop.
 
-MILESTONE 6 — UI AND MOBILE SUPPORT
+MILESTONE 6 — UI AND PC INPUT
 - Main menu.
 - HUD.
 - Upgrade screen.
 - Pause menu.
 - Game over screen.
 - Victory screen.
-- Virtual joystick.
-- Mobile attack controls.
+- Weapon skill icons and cooldown bar.
+- Optional touch action controls without a movement joystick.
 - Weapon switching controls.
 - Responsive UI.
 Completion condition:
 
-The game can be played using touch controls and desktop controls.
+The game can be played using keyboard and mouse controls.
 
 MILESTONE 7 — CONTENT AND POLISH
 - Replace placeholders with generated art.
@@ -1012,7 +1009,7 @@ MILESTONE 7 — CONTENT AND POLISH
 - Add music and sound effects.
 - Improve room layouts.
 - Balance combat.
-- Optimize mobile performance.
+- Optimize desktop performance.
 - Complete final testing.
 Completion condition:
 
@@ -1096,7 +1093,7 @@ Milestone 5:
 "Proceed with Milestone 5. Implement both boss encounters and the complete 10-floor progression."
 
 Milestone 6:
-"Proceed with Milestone 6. Implement the complete UI and mobile touch controls."
+"Proceed with Milestone 6. Implement the complete UI and keyboard/mouse controls."
 
 Milestone 7:
 "Proceed with Milestone 7. Audit the supplied assets, integrate the appropriate artwork, audio, and VFX, optimize, and perform full testing."
@@ -1107,6 +1104,6 @@ FINAL DEVELOPMENT RECOMMENDATIONS
 
 2. Generate the player and weapon assets first. These are foundational to the combat implementation. Give Copilot the actual sprite files once they are ready.
 
-3. Test on desktop first, then mobile. Get movement, combat, room transitions, and progression working before spending time adjusting touch controls and mobile layouts.
+3. Test keyboard/mouse input, combat, room transitions, and progression on desktop. Keep touch actions optional and do not add a movement joystick.
 
 4. Have Copilot finish a working combat prototype before generating all ten floors. Once movement, both weapons, enemy AI, damage, and room clearing work together, the remaining development becomes much easier to manage.

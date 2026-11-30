@@ -159,7 +159,7 @@ func _spawn_enemies() -> void:
 		_spawn_boss()
 		return
 
-	var enemy_count := floor_definition.base_enemy_count + mini(floori(float(room_index) / 2.0), 2)
+	var enemy_count := floor_definition.base_enemy_count
 	_remaining_enemies = 0
 	var spawn_columns := [320.0, 640.0, 960.0]
 	for enemy_index in enemy_count:
@@ -186,7 +186,7 @@ func _spawn_enemies() -> void:
 		if not enemy.defeated.is_connected(_on_enemy_defeated):
 			enemy.defeated.connect(_on_enemy_defeated)
 		_remaining_enemies += 1
-	for enemy_index in range(enemy_count, 6):
+	for enemy_index in range(enemy_count, 10):
 		var unused_enemy := _enemy_container.get_node_or_null("Enemy%02d" % (enemy_index + 1)) as FacilityEnemy
 		if unused_enemy != null:
 			unused_enemy.visible = false
@@ -199,7 +199,7 @@ func _spawn_enemies() -> void:
 func _spawn_boss() -> void:
 	_encounter_state = EncounterState.BOSS
 	_remaining_enemies = 1
-	for enemy_index in range(1, 7):
+	for enemy_index in range(1, 11):
 		var ordinary_placeholder := _enemy_container.get_node_or_null("Enemy%02d" % enemy_index) as FacilityEnemy
 		if ordinary_placeholder != null:
 			ordinary_placeholder.visible = false

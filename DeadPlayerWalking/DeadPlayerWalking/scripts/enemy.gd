@@ -147,7 +147,8 @@ const ECHO_RANGED_PREFERRED_DISTANCE := 190.0
 const ECHO_HEALTH_MULTIPLIER := 1.5
 const ECHO_DAMAGE_MULTIPLIER := 1.5
 const ECHO_SPEED_MULTIPLIER := 1.15
-const MELEE_MOBILITY_MULTIPLIER := 1.4
+const MELEE_PLAYER_SPEED_FACTOR := 1.05
+const KNOCKBACK_DECELERATION := 1400.0
 const PREVIOUS_SELF_RENDER_HEIGHT := 140.0
 
 static var _animation_frames: Dictionary = {}
@@ -169,6 +170,9 @@ var _windup_is_ranged := false
 var _attack_cooldown := 0.7
 var _death_time := 0.0
 var _hit_flash := 0.0
+var _stun_time := 0.0
+var _knockback_time := 0.0
+var _knockback_velocity := Vector2.ZERO
 var _facing := Vector2.UP
 var _previous_self_base_scale := 1.0
 var _previous_self_animation_time := 0.0
@@ -205,6 +209,8 @@ func configure_player(
 		health = max_health
 		attack_damage = archetype.attack_damage
 		movement_speed = archetype.movement_speed
+		_knockback_time = 0.0
+		_knockback_velocity = Vector2.ZERO
 		_attack_cooldown = archetype.attack_cooldown
 		_has_crossbow = false
 		_update_health_bar()
@@ -277,16 +283,35 @@ func configure_for_floor(floor_number: int, room_entry_count: int = 0) -> void:
 	var floor_damage := roundi(float(archetype.attack_damage) * (1.0 + float(floor_steps) * 0.05))
 	var floor_speed := archetype.movement_speed + float(floor_steps) * 3.0
 	var room_bonus := _get_room_player_stat_bonus(room_entry_count)
-	var melee_mobility := MELEE_MOBILITY_MULTIPLIER if not archetype.is_ranged else 1.0
 	max_health = roundi((float(floor_health) + room_bonus.x) * mob_stat_multiplier)
 	health = max_health
 	attack_damage = roundi((float(floor_damage) + room_bonus.y) * mob_stat_multiplier)
-	movement_speed = minf(
-		(floor_speed * melee_mobility + room_bonus.z) * mob_stat_multiplier,
-		400.0
-	)
+	if not archetype.is_ranged and target != null:
+		movement_speed = target.movement_speed * MELEE_PLAYER_SPEED_FACTOR
+	else:
+		var melee_mobility := 1.4 if not archetype.is_ranged else 1.0
+		movement_speed = minf(
+			(floor_speed * melee_mobility + room_bonus.z) * mob_stat_multiplier,
+			400.0
+		)
 	_update_health_bar()
 	queue_redraw()
+
+
+func apply_stun(duration: float) -> void:
+	if health <= 0 or duration <= 0.0:
+		return
+	_stun_time = maxf(_stun_time, duration)
+
+
+func apply_knockback(direction: Vector2, strength: float, duration: float = 0.2) -> void:
+	if health <= 0 or strength <= 0.0 or duration <= 0.0:
+		return
+	var knockback_direction := direction.normalized()
+	if knockback_direction.length_squared() <= 0.01:
+		return
+	_knockback_velocity = knockback_direction * strength
+	_knockback_time = maxf(_knockback_time, duration)
 
 
 func _get_room_player_stat_bonus(room_entry_count: int) -> Vector3:
@@ -367,8 +392,21 @@ func _physics_process(delta: float) -> void:
 		if _death_time <= 0.0:
 			queue_free()
 		return
+	if _knockback_time > 0.0:
+		_knockback_time = maxf(0.0, _knockback_time - delta)
+		_knockback_velocity = _knockback_velocity.move_toward(
+			Vector2.ZERO,
+			KNOCKBACK_DECELERATION * delta
+		)
+	else:
+		_knockback_velocity = Vector2.ZERO
+	if _stun_time > 0.0:
+		_stun_time = maxf(0.0, _stun_time - delta)
+		velocity = _knockback_velocity
+		move_and_slide()
+		return
 	if target == null or not is_instance_valid(target) or not target.is_alive:
-		velocity = Vector2.ZERO
+		velocity = _knockback_velocity
 		move_and_slide()
 		_update_obstacle_draw_order()
 		if is_previous_self:
@@ -385,10 +423,13 @@ func _physics_process(delta: float) -> void:
 		_facing = offset.normalized()
 
 	var preferred_distance := _get_preferred_attack_distance()
-	if distance > _get_detection_range():
-		velocity = Vector2.ZERO
+	var pursuit_velocity := Vector2.ZERO
+	if distance <= _get_detection_range():
+		pursuit_velocity = _pursuit_movement(offset, distance, preferred_distance) * movement_speed
+	if _knockback_time > 0.0:
+		velocity = _knockback_velocity
 	else:
-		velocity = _pursuit_movement(offset, distance, preferred_distance) * movement_speed
+		velocity = pursuit_velocity
 	move_and_slide()
 	_update_obstacle_draw_order()
 	if is_previous_self:

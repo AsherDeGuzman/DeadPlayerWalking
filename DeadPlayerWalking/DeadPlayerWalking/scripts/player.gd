@@ -4,6 +4,7 @@ class_name RunnerController
 signal health_changed(current: int, maximum: int)
 signal player_died
 signal attack_performed
+signal skill_state_changed(weapon_id: StringName, cooldowns: Array[float])
 signal dodge_started
 signal weapon_changed(display_name: String, weapon_id: StringName)
 signal potion_count_changed(count: int)
@@ -21,7 +22,15 @@ const HEALING_EFFECT_ART := preload("res://ASSETS/PICKUPS AND GAMEPLAY ASSETS/As
 const HEALING_POTION_FRACTION := 0.25
 const CROSSBOW_RELOAD_DURATION := 1.5
 const DODGE_COOLDOWN_DURATION := 3.0
+const MELEE_SKILL_AIM_RANGE := 720.0
+const SKILL_AIM_SNAP_RADIUS := 64.0
+const QUICK_SLASH_REACH_MULTIPLIER := 1.45
+const SPINNING_BLADE_RADIUS := 220.0
+const SPINNING_BLADE_AIM_OFFSET := 44.0
+const SPINNING_BLADE_KNOCKBACK_SPEED := 260.0
 const PLAYER_MASTER_SHEET := preload("res://ASSETS/PLAYER ASSETS/MASTER LIST PLAYER SPRITES .png")
+const SKILL_ANIMATION_SHEET := preload("res://ASSETS/SKILL ASSETS/Skill Animations.png")
+const SKILL_ICON_SHEET := preload("res://ASSETS/SKILL ASSETS/SKILL ICONS.jpg")
 const PLAYER_DIRECTIONS := [&"down", &"left", &"right", &"up"]
 const PLAYER_DIRECTIONAL_ANIMATIONS := {
 	&"idle": {
@@ -74,6 +83,37 @@ const PLAYER_ANIMATIONS := {
 	"death": {"path": "res://ASSETS/PLAYER ASSETS/Asset 07 — Player death animation.png", "frames": 6, "fps": 12.0, "loop": false},
 	"dodge": {"path": "res://ASSETS/PLAYER ASSETS/Asset 08 — Optional dodge animation.png", "frames": 4, "fps": 20.0, "loop": false},
 }
+const SKILL_DEFINITIONS := {
+	&"dungeon_edge": [
+		{"id": &"quick_slash", "name": "QUICK SLASH", "cooldown": 1.4, "icon": Rect2(455, 920, 490, 470)},
+		{"id": &"spinning_blade", "name": "SPINNING BLADE", "cooldown": 7.0, "icon": Rect2(1150, 920, 490, 470)},
+		{"id": &"ground_impact", "name": "GROUND IMPACT", "cooldown": 10.0, "icon": Rect2(1840, 920, 490, 470)},
+	],
+	&"warden_crossbow": [
+		{"id": &"quick_draw", "name": "QUICK DRAW", "cooldown": 2.4, "icon": Rect2(455, 285, 490, 470)},
+		{"id": &"volley", "name": "VOLLEY", "cooldown": 7.0, "icon": Rect2(1150, 285, 490, 470)},
+		{"id": &"shadow_shot", "name": "SHADOW SHOT", "cooldown": 12.0, "icon": Rect2(1840, 285, 490, 470)},
+	],
+}
+const SKILL_ANIMATION_ROWS := {
+	&"quick_draw": 0,
+	&"volley": 1,
+	&"shadow_shot": 2,
+	&"quick_slash": 3,
+	&"spinning_blade": 4,
+	&"ground_impact": 5,
+}
+const SKILL_ANIMATION_SPEEDS := {
+	&"quick_draw": 18.0,
+	&"volley": 14.0,
+	&"shadow_shot": 13.0,
+	&"quick_slash": 22.0,
+	&"spinning_blade": 18.0,
+	&"ground_impact": 13.0,
+}
+const SKILL_FRAME_WIDTH := 224.0
+const SKILL_FRAME_HEIGHT := 420.0
+const SKILL_COOLDOWN_KEYS := [&"dungeon_edge", &"warden_crossbow"]
 
 var max_health: int = 100
 var health: int = 100
@@ -90,6 +130,10 @@ var is_alive: bool = true
 
 var _active_weapon_index := 0
 var _weapon_cooldowns: Dictionary = {}
+var _skill_cooldowns: Dictionary = {
+	&"dungeon_edge": [0.0, 0.0, 0.0],
+	&"warden_crossbow": [0.0, 0.0, 0.0],
+}
 var _locked_target: Node2D
 var _target_indicator: Line2D
 var _facing := Vector2.DOWN
@@ -113,9 +157,15 @@ var _melee_impact_time := 0.0
 var _damage_effect: Sprite2D
 var _damage_effect_tween: Tween
 var _healing_effect_tween: Tween
+var _active_skill_id: StringName = &""
+var _active_skill_aim_direction := Vector2.DOWN
+var _active_skill_effect_frames: Dictionary = {}
+var _skill_slash_tween: Tween
+var _skill_spin_tween: Tween
 
 @onready var _animated_sprite := $AnimatedSprite2D as AnimatedSprite2D
 @onready var _directional_sprite := $DirectionalSprite as AnimatedSprite2D
+@onready var _skill_sprite := $SkillAnimation as AnimatedSprite2D
 @onready var _weapon_pivot := $WeaponPivot as Node2D
 @onready var _sword_sprite := $WeaponPivot/SwordSprite as Sprite2D
 @onready var _crossbow_sprite := $WeaponPivot/CrossbowSprite as Sprite2D
@@ -123,6 +173,8 @@ var _healing_effect_tween: Tween
 @onready var _melee_collision_shape := $MeleeHitbox/CollisionShape2D as CollisionShape2D
 @onready var _slash_effect := $SlashEffect as Sprite2D
 @onready var _melee_impact_effect := $MeleeImpactEffect as Sprite2D
+@onready var _skill_slash_effect := $SkillSlashEffect as Sprite2D
+@onready var _skill_spin_ring := $SkillSpinRing as Line2D
 @onready var _healing_effect := $HealingEffect as Sprite2D
 @onready var _reload_indicator := get_node_or_null("ReloadIndicator") as ProgressBar
 
@@ -133,6 +185,12 @@ func _ready() -> void:
 	_animated_sprite.animation_finished.connect(_on_sprite_animation_finished)
 	_directional_sprite.sprite_frames = _build_directional_sprite_frames()
 	_directional_sprite.animation_finished.connect(_on_sprite_animation_finished)
+	if _skill_sprite == null:
+		push_error("The player scene is missing its authored SkillAnimation sprite.")
+	else:
+		_skill_sprite.sprite_frames = _build_skill_sprite_frames()
+		_skill_sprite.frame_changed.connect(_on_skill_frame_changed)
+		_skill_sprite.animation_finished.connect(_on_skill_animation_finished)
 	_directional_sprite.play("idle_down")
 	_damage_effect = get_node_or_null("DamageFlash") as Sprite2D
 	if _damage_effect == null:
@@ -154,6 +212,7 @@ func _ready() -> void:
 	_melee_hitbox.body_entered.connect(_on_melee_hitbox_body_entered)
 	_animated_sprite.play("idle")
 	_setup_weapon_art()
+	_setup_skill_effects()
 	_configure_reload_indicator()
 	for weapon in WEAPON_CONFIGS:
 		_weapon_cooldowns[weapon.weapon_id] = 0.0
@@ -201,11 +260,17 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	potion_count = 0
 	potion_count_changed.emit(potion_count)
 	_active_weapon_index = 0
+	_skill_cooldowns = {
+		&"dungeon_edge": [0.0, 0.0, 0.0],
+		&"warden_crossbow": [0.0, 0.0, 0.0],
+	}
+	_cancel_skill_animation()
 	for weapon in WEAPON_CONFIGS:
 		_weapon_cooldowns[weapon.weapon_id] = 0.0
 	_update_reload_indicator()
 	_update_equipped_sprites()
 	health_changed.emit(health, max_health)
+	_emit_skill_state()
 
 
 func set_controls_enabled(enabled: bool) -> void:
@@ -213,14 +278,18 @@ func set_controls_enabled(enabled: bool) -> void:
 	if not enabled:
 		velocity = Vector2.ZERO
 		_end_melee_attack()
-		if touch_controls is TouchControls:
-			(touch_controls as TouchControls).set_keyboard_movement(Vector2.ZERO)
+		_cancel_skill_animation()
 		queue_redraw()
 
 
 func request_attack() -> void:
 	var weapon := _current_weapon()
-	if not controls_enabled or not is_alive or float(_weapon_cooldowns.get(weapon.weapon_id, 0.0)) > 0.0:
+	if (
+		not controls_enabled
+		or not is_alive
+		or not _active_skill_id.is_empty()
+		or float(_weapon_cooldowns.get(weapon.weapon_id, 0.0)) > 0.0
+	):
 		return
 
 	if weapon.projectile_scene != null:
@@ -247,7 +316,7 @@ func request_attack() -> void:
 	queue_redraw()
 
 func switch_weapon() -> void:
-	if not controls_enabled or not is_alive:
+	if not controls_enabled or not is_alive or not _active_skill_id.is_empty():
 		return
 	_end_melee_attack()
 	_active_weapon_index = (_active_weapon_index + 1) % WEAPON_CONFIGS.size()
@@ -255,6 +324,314 @@ func switch_weapon() -> void:
 	var weapon := _current_weapon()
 	_audio_manager.play_sfx("weapon_switch")
 	weapon_changed.emit(weapon.display_name, weapon.weapon_id)
+	_emit_skill_state()
+
+
+static func get_skill_definitions(weapon_id: StringName) -> Array[Dictionary]:
+	var raw_definitions: Array = SKILL_DEFINITIONS.get(weapon_id, [])
+	var definitions: Array[Dictionary] = []
+	for definition in raw_definitions:
+		definitions.append(definition)
+	return definitions
+
+
+func activate_skill(skill_index: int) -> bool:
+	var weapon_id := _current_weapon().weapon_id
+	var definitions := get_skill_definitions(weapon_id)
+	if (
+		not controls_enabled
+		or not is_alive
+		or not _active_skill_id.is_empty()
+		or _melee_windup_time > 0.0
+		or _melee_window_open
+		or _dodge_time > 0.0
+		or skill_index < 0
+		or skill_index >= definitions.size()
+	):
+		return false
+	var cooldowns: Array = _skill_cooldowns[weapon_id]
+	if float(cooldowns[skill_index]) > 0.0:
+		return false
+
+	var definition: Dictionary = definitions[skill_index]
+	_active_skill_id = definition["id"]
+	if _active_skill_id in [&"quick_slash", &"spinning_blade"]:
+		_active_skill_aim_direction = _get_skill_aim_direction(get_global_mouse_position())
+		_facing = _active_skill_aim_direction
+		_update_facing_direction()
+	else:
+		_active_skill_aim_direction = _facing.normalized()
+	_active_skill_effect_frames.clear()
+	cooldowns[skill_index] = float(definition["cooldown"])
+	_skill_cooldowns[weapon_id] = cooldowns
+	if weapon_id == &"warden_crossbow" and _active_skill_id in [&"quick_draw", &"shadow_shot"]:
+		var aim_target := _get_ranged_target(_current_weapon().projectile_range * 1.4)
+		if aim_target != null:
+			_facing = (aim_target.global_position - global_position).normalized()
+			_update_facing_direction()
+	_play_skill_animation(_active_skill_id)
+	var activation_sound := _get_skill_sound(_active_skill_id)
+	if not activation_sound.is_empty():
+		_audio_manager.play_sfx(activation_sound)
+	_emit_skill_state()
+	return true
+
+
+func _get_skill_sound(skill_id: StringName) -> String:
+	match skill_id:
+		&"quick_draw":
+			return "skill_quick_draw"
+		&"volley":
+			return "skill_volley"
+		&"shadow_shot":
+			return "skill_shadow_shot"
+		&"quick_slash":
+			return "skill_quick_slash"
+		&"spinning_blade":
+			return "skill_spinning_blade"
+		&"ground_impact":
+			return ""
+	return "attack"
+
+
+func _play_skill_animation(skill_id: StringName) -> void:
+	if _skill_sprite == null or _skill_sprite.sprite_frames == null:
+		push_error("The player skill animation frames are unavailable.")
+		_active_skill_id = &""
+		return
+	var animation_name := StringName("skill_%s" % skill_id)
+	if not _skill_sprite.sprite_frames.has_animation(animation_name):
+		push_error("Player skill animation is not available: %s" % animation_name)
+		_active_skill_id = &""
+		return
+	_animated_sprite.visible = false
+	_directional_sprite.visible = false
+	_skill_sprite.visible = true
+	_skill_sprite.rotation = _facing.angle()
+	_skill_sprite.play(animation_name)
+	_update_equipped_sprites()
+
+
+func _on_skill_frame_changed() -> void:
+	if _active_skill_id == &"" or _skill_sprite == null:
+		return
+	var frame := _skill_sprite.frame
+	if _active_skill_id == &"volley":
+		if frame == 3 or frame == 5:
+			var frame_key := "%s_%d" % [_active_skill_id, frame]
+			if not _active_skill_effect_frames.has(frame_key):
+				_active_skill_effect_frames[frame_key] = true
+				_fire_volley_burst()
+		return
+	var impact_frame := 4
+	match _active_skill_id:
+		&"quick_draw", &"shadow_shot", &"spinning_blade", &"ground_impact":
+			impact_frame = 4
+		&"quick_slash":
+			impact_frame = 3
+	if frame == impact_frame and not _active_skill_effect_frames.has(frame):
+		_active_skill_effect_frames[frame] = true
+		_fire_active_skill_effect()
+
+
+func _fire_active_skill_effect() -> void:
+	match _active_skill_id:
+		&"quick_draw":
+			_fire_skill_projectile(
+				roundi(attack_damage * _crossbow_damage_multiplier * 1.5),
+				_current_weapon().projectile_speed * 1.1,
+				_current_weapon().projectile_range,
+				"QuickDrawBolt"
+			)
+		&"shadow_shot":
+			_fire_skill_projectile(
+				roundi(attack_damage * _crossbow_damage_multiplier * 3.0),
+				_current_weapon().projectile_speed * 0.85,
+				_current_weapon().projectile_range * 1.4,
+				"ShadowShot",
+				4
+			)
+		&"quick_slash":
+			_start_skill_melee(1.7, 0.22, 2.2, false)
+			_play_skill_slash_effect(_active_skill_aim_direction)
+			_audio_manager.play_sfx("melee_impact")
+		&"spinning_blade":
+			var impact_center := global_position + _active_skill_aim_direction * SPINNING_BLADE_AIM_OFFSET
+			_damage_enemies_in_radius(
+				impact_center,
+				SPINNING_BLADE_RADIUS,
+				roundi(attack_damage * _sword_damage_multiplier * 1.25),
+				0.0,
+				SPINNING_BLADE_KNOCKBACK_SPEED
+			)
+			_play_spinning_blade_effect(impact_center)
+			_audio_manager.play_sfx("melee_impact")
+		&"ground_impact":
+			_damage_enemies_in_radius(
+				global_position,
+				190.0,
+				roundi(attack_damage * _sword_damage_multiplier * 2.4),
+				0.8
+			)
+			_audio_manager.play_sfx("skill_ground_impact")
+
+
+func _fire_skill_projectile(
+	projectile_damage: int,
+	projectile_speed: float,
+	projectile_range: float,
+	projectile_name: String,
+	pierce_count: int = 0
+) -> void:
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool == null:
+		push_error("The projectile pool autoload is unavailable.")
+		return
+	var projectile := pool.spawn(
+		get_parent(),
+		_facing,
+		maxi(1, projectile_damage),
+		projectile_speed,
+		projectile_range,
+		projectile_name,
+		&"enemies",
+		pierce_count
+	)
+	if projectile != null:
+		projectile.global_position = global_position + _facing * 30.0
+		if projectile_name == "ShadowShot":
+			projectile.set_shadow_visuals()
+	_audio_manager.play_sfx("crossbow_fire")
+
+
+func _fire_volley_burst() -> void:
+	var target := _get_ranged_target(_current_weapon().projectile_range * 1.5)
+	var center := (
+		target.global_position
+		if target != null
+		else global_position + _facing * 240.0
+	)
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool == null:
+		push_error("The projectile pool autoload is unavailable.")
+		return
+	var damage_per_bolt := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.55))
+	for bolt_index in range(6):
+		var horizontal_offset := (float(bolt_index) - 2.5) * 44.0
+		var landing_position := center + Vector2(horizontal_offset, 0.0)
+		var spawn_position := landing_position + Vector2(
+			(float(bolt_index % 3) - 1.0) * 30.0,
+			-260.0 - float(bolt_index % 2) * 35.0
+		)
+		var bolt_direction := (landing_position - spawn_position).normalized()
+		var projectile := pool.spawn(
+			get_parent(),
+			bolt_direction,
+			damage_per_bolt,
+			620.0,
+			360.0,
+			"VolleyBolt",
+			&"enemies"
+		)
+		if projectile != null:
+			projectile.global_position = spawn_position
+	_audio_manager.play_sfx("crossbow_fire")
+
+
+func _start_skill_melee(
+	damage_multiplier: float,
+	active_time: float,
+	length_multiplier: float,
+	show_regular_slash: bool = true
+) -> void:
+	var weapon := _current_weapon()
+	_melee_hit_targets.clear()
+	_melee_damage = maxi(1, roundi(attack_damage * _sword_damage_multiplier * damage_multiplier))
+	if _melee_shape != null:
+		_melee_shape.radius = clampf(weapon.hitbox_radius * 1.8, 4.0, 48.0)
+		_melee_shape.height = clampf(weapon.hitbox_length * length_multiplier, 24.0, 180.0)
+	_update_melee_hitbox_transform(weapon)
+	_melee_hitbox.position = _active_skill_aim_direction * weapon.hitbox_offset * QUICK_SLASH_REACH_MULTIPLIER
+	_melee_active_time = active_time
+	_melee_window_open = true
+	_melee_hitbox.set_deferred("monitoring", true)
+	if show_regular_slash:
+		_show_slash_effect()
+
+
+func _damage_enemies_in_radius(
+	center: Vector2,
+	radius: float,
+	damage: int,
+	stun_duration: float,
+	knockback_strength: float = 0.0
+) -> void:
+	var radius_squared := radius * radius
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var enemy := candidate as Node2D
+		if enemy == null or not enemy.is_visible_in_tree() or enemy.global_position.distance_squared_to(center) > radius_squared:
+			continue
+		if enemy.has_method("take_damage"):
+			enemy.call("take_damage", maxi(1, damage))
+			if stun_duration > 0.0 and enemy.has_method("apply_stun"):
+				enemy.call("apply_stun", stun_duration)
+			if knockback_strength > 0.0 and enemy.has_method("apply_knockback"):
+				var knockback_direction := enemy.global_position - center
+				if knockback_direction.length_squared() <= 0.01:
+					knockback_direction = _active_skill_aim_direction
+				enemy.call("apply_knockback", knockback_direction, knockback_strength)
+
+
+func _on_skill_animation_finished() -> void:
+	if _active_skill_id == &"":
+		return
+	_active_skill_id = &""
+	_skill_sprite.visible = false
+	_update_facing_pose(0.0)
+	_update_equipped_sprites()
+	_update_sprite_animation()
+
+
+func _cancel_skill_animation() -> void:
+	_active_skill_id = &""
+	_active_skill_effect_frames.clear()
+	_stop_sword_skill_effects()
+	if is_instance_valid(_skill_sprite):
+		_skill_sprite.stop()
+		_skill_sprite.visible = false
+	if is_instance_valid(_animated_sprite):
+		_animated_sprite.visible = true
+	if is_instance_valid(_directional_sprite):
+		_directional_sprite.visible = false
+
+
+func _stop_sword_skill_effects() -> void:
+	if _skill_slash_tween != null:
+		var slash_finished := Callable(self, "_on_skill_slash_effect_finished")
+		if _skill_slash_tween.finished.is_connected(slash_finished):
+			_skill_slash_tween.finished.disconnect(slash_finished)
+		if _skill_slash_tween.is_running():
+			_skill_slash_tween.kill()
+	if _skill_spin_tween != null:
+		var spin_finished := Callable(self, "_on_spinning_blade_effect_finished")
+		if _skill_spin_tween.finished.is_connected(spin_finished):
+			_skill_spin_tween.finished.disconnect(spin_finished)
+		if _skill_spin_tween.is_running():
+			_skill_spin_tween.kill()
+	_skill_slash_tween = null
+	_skill_spin_tween = null
+	if is_instance_valid(_skill_slash_effect):
+		_skill_slash_effect.visible = false
+	if is_instance_valid(_skill_spin_ring):
+		_skill_spin_ring.visible = false
+
+
+func _emit_skill_state() -> void:
+	var weapon_id := _current_weapon().weapon_id
+	var cooldowns: Array[float] = []
+	for value in _skill_cooldowns.get(weapon_id, [0.0, 0.0, 0.0]):
+		cooldowns.append(float(value))
+	skill_state_changed.emit(weapon_id, cooldowns)
 
 
 func get_current_weapon_id() -> StringName:
@@ -275,16 +652,17 @@ func _update_equipped_sprites() -> void:
 	var is_sword_equipped := _active_weapon_index == 0
 	var uses_baked_melee_pose := _action_animation == &"melee_attack"
 	var uses_baked_ranged_pose := _action_animation == &"ranged_attack"
+	var uses_baked_skill_pose := not _active_skill_id.is_empty()
 	var movement_ratio := clampf(velocity.length() / maxf(movement_speed, 1.0), 0.0, 1.0)
 	var sway := sin(_weapon_pose_time * (11.0 if movement_ratio > 0.05 else 2.8))
 	var hand_side := -1.0 if _facing_direction == &"left" else 1.0
 	_weapon_pivot.position = Vector2(hand_side * 14.0, -22.0 + sway * lerpf(0.5, 1.2, movement_ratio))
 	_weapon_pivot.rotation = _facing.angle() + PI * 0.5
 	_weapon_pivot.z_index = -1 if _facing_direction == &"up" else 1
-	_sword_sprite.visible = is_sword_equipped and not uses_baked_melee_pose
+	_sword_sprite.visible = is_sword_equipped and not uses_baked_melee_pose and not uses_baked_skill_pose
 	_sword_sprite.position = Vector2.ZERO
 	_sword_sprite.rotation = 0.0
-	_crossbow_sprite.visible = not is_sword_equipped and not uses_baked_ranged_pose
+	_crossbow_sprite.visible = not is_sword_equipped and not uses_baked_ranged_pose and not uses_baked_skill_pose
 	_crossbow_sprite.position = Vector2.ZERO
 	_crossbow_sprite.rotation = PI
 
@@ -310,6 +688,160 @@ func _update_melee_hitbox_transform(weapon: WeaponConfig) -> void:
 		attack_direction = Vector2.DOWN
 	_melee_hitbox.position = attack_direction * weapon.hitbox_offset
 	_melee_hitbox.rotation = attack_direction.angle() - PI * 0.5
+
+
+func _get_skill_aim_direction(cursor_world_position: Vector2) -> Vector2:
+	if _is_ranged_target_valid(_locked_target, MELEE_SKILL_AIM_RANGE):
+		var locked_offset := _locked_target.global_position - global_position
+		if locked_offset.length_squared() > 0.01:
+			return locked_offset.normalized()
+
+	var cursor_offset := cursor_world_position - global_position
+	if cursor_offset.length_squared() > 900.0:
+		var cursor_target := _get_enemy_near_aim_point(cursor_world_position)
+		if cursor_target != null:
+			var cursor_target_offset := cursor_target.global_position - global_position
+			if cursor_target_offset.length_squared() > 0.01:
+				return cursor_target_offset.normalized()
+		return cursor_offset.normalized()
+
+	var nearest_target := _get_nearest_enemy_in_range(MELEE_SKILL_AIM_RANGE)
+	if nearest_target != null:
+		var nearest_target_offset := nearest_target.global_position - global_position
+		if nearest_target_offset.length_squared() > 0.01:
+			return nearest_target_offset.normalized()
+	var movement := _movement_input()
+	if movement.length_squared() > 0.01:
+		return movement.normalized()
+	return _facing.normalized() if _facing.length_squared() > 0.01 else Vector2.DOWN
+
+
+func _get_enemy_near_aim_point(aim_point: Vector2) -> Node2D:
+	var nearest_target: Node2D
+	var nearest_distance_squared := SKILL_AIM_SNAP_RADIUS * SKILL_AIM_SNAP_RADIUS
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var enemy := candidate as Node2D
+		if not _is_ranged_target_valid(enemy, MELEE_SKILL_AIM_RANGE):
+			continue
+		var distance_squared := enemy.global_position.distance_squared_to(aim_point)
+		if distance_squared <= nearest_distance_squared:
+			nearest_target = enemy
+			nearest_distance_squared = distance_squared
+	return nearest_target
+
+
+func _get_nearest_enemy_in_range(maximum_range: float) -> Node2D:
+	var nearest_target: Node2D
+	var nearest_distance_squared := maximum_range * maximum_range
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var enemy := candidate as Node2D
+		if not _is_ranged_target_valid(enemy, maximum_range):
+			continue
+		var distance_squared := enemy.global_position.distance_squared_to(global_position)
+		if distance_squared < nearest_distance_squared:
+			nearest_target = enemy
+			nearest_distance_squared = distance_squared
+	return nearest_target
+
+
+func _setup_skill_effects() -> void:
+	if _skill_slash_effect == null or _skill_spin_ring == null:
+		push_error("The player scene is missing its authored sword skill effects.")
+		return
+	_skill_slash_effect.texture = _slash_effect.texture
+	_skill_slash_effect.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_skill_slash_effect.visible = false
+	_skill_spin_ring.width = 6.0
+	_skill_spin_ring.default_color = Color("ff456b")
+	_skill_spin_ring.closed = true
+	_skill_spin_ring.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	_skill_spin_ring.visible = false
+	var ring_points := PackedVector2Array()
+	for point_index in 64:
+		var angle := TAU * float(point_index) / 64.0
+		ring_points.append(Vector2(cos(angle), sin(angle)) * SPINNING_BLADE_RADIUS)
+	_skill_spin_ring.points = ring_points
+
+
+func _play_skill_slash_effect(direction: Vector2) -> void:
+	_stop_sword_skill_effects()
+	_skill_slash_effect.visible = true
+	_skill_slash_effect.position = Vector2(0.0, -34.0) + direction * 24.0
+	_skill_slash_effect.rotation = direction.angle() - 0.55
+	_skill_slash_effect.scale = Vector2.ONE * 0.052
+	_skill_slash_effect.modulate = Color("fff0cb")
+	_skill_slash_tween = create_tween()
+	_skill_slash_tween.set_parallel(true)
+	_skill_slash_tween.tween_property(
+		_skill_slash_effect,
+		"position",
+		Vector2(0.0, -34.0) + direction * 68.0,
+		0.2
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_skill_slash_tween.tween_property(
+		_skill_slash_effect,
+		"rotation",
+		direction.angle() + 0.48,
+		0.2
+	).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	_skill_slash_tween.tween_property(
+		_skill_slash_effect,
+		"scale",
+		Vector2.ONE * 0.105,
+		0.2
+	).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_skill_slash_tween.tween_property(_skill_slash_effect, "modulate:a", 0.0, 0.2)
+	_skill_slash_tween.finished.connect(
+		_on_skill_slash_effect_finished,
+		CONNECT_ONE_SHOT
+	)
+
+
+func _play_spinning_blade_effect(impact_center: Vector2) -> void:
+	_stop_sword_skill_effects()
+	_skill_spin_ring.position = impact_center - global_position
+	_skill_spin_ring.rotation = 0.0
+	_skill_spin_ring.scale = Vector2.ONE * 0.72
+	_skill_spin_ring.modulate = Color("ff8a4c")
+	_skill_spin_ring.visible = true
+	_skill_slash_effect.position = impact_center - global_position + Vector2(0.0, -34.0)
+	_skill_slash_effect.rotation = _active_skill_aim_direction.angle()
+	_skill_slash_effect.scale = Vector2.ONE * 0.06
+	_skill_slash_effect.modulate = Color("fff0cb")
+	_skill_slash_effect.visible = true
+	_skill_spin_tween = create_tween()
+	_skill_spin_tween.set_parallel(true)
+	_skill_spin_tween.tween_property(_skill_spin_ring, "scale", Vector2.ONE, 0.42)
+	_skill_spin_tween.tween_property(_skill_spin_ring, "rotation", TAU, 0.42)
+	_skill_spin_tween.tween_property(_skill_spin_ring, "modulate:a", 0.0, 0.42)
+	_skill_spin_tween.tween_property(
+		_skill_slash_effect,
+		"rotation",
+		_active_skill_aim_direction.angle() + TAU,
+		0.42
+	)
+	_skill_spin_tween.tween_property(
+		_skill_slash_effect,
+		"scale",
+		Vector2.ONE * 0.13,
+		0.42
+	).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	_skill_spin_tween.tween_property(_skill_slash_effect, "modulate:a", 0.0, 0.42)
+	_skill_spin_tween.finished.connect(
+		_on_spinning_blade_effect_finished,
+		CONNECT_ONE_SHOT
+	)
+
+
+func _on_skill_slash_effect_finished() -> void:
+	_skill_slash_effect.visible = false
+	_skill_slash_tween = null
+
+
+func _on_spinning_blade_effect_finished() -> void:
+	_skill_spin_ring.visible = false
+	_skill_slash_effect.visible = false
+	_skill_spin_tween = null
 
 
 func _end_melee_attack() -> void:
@@ -499,7 +1031,7 @@ func _show_impact_effect(effect: Sprite2D, offset: Vector2, sprite_scale: float)
 
 
 func request_dodge() -> void:
-	if not controls_enabled or not is_alive or _dodge_cooldown > 0.0:
+	if not controls_enabled or not is_alive or not _active_skill_id.is_empty() or _dodge_cooldown > 0.0:
 		return
 
 	var direction := _movement_input()
@@ -529,6 +1061,7 @@ func take_damage(amount: int) -> void:
 
 	health = maxi(0, health - amount)
 	_end_melee_attack()
+	_cancel_skill_animation()
 	health_changed.emit(health, max_health)
 	_show_damage_effect()
 	queue_redraw()
@@ -624,6 +1157,22 @@ func _physics_process(delta: float) -> void:
 		set_locked_target(null)
 	for weapon_id in _weapon_cooldowns:
 		_weapon_cooldowns[weapon_id] = maxf(0.0, float(_weapon_cooldowns[weapon_id]) - delta)
+	var active_weapon_id := _current_weapon().weapon_id
+	var skill_cooldown_changed := false
+	for weapon_id in SKILL_COOLDOWN_KEYS:
+		var current_skill_cooldowns: Array = _skill_cooldowns[weapon_id]
+		for skill_index in current_skill_cooldowns.size():
+			var previous_cooldown := float(current_skill_cooldowns[skill_index])
+			var remaining_cooldown := maxf(0.0, previous_cooldown - delta)
+			current_skill_cooldowns[skill_index] = remaining_cooldown
+			if weapon_id == active_weapon_id:
+				skill_cooldown_changed = skill_cooldown_changed or (
+					previous_cooldown > 0.0
+					and (ceili(previous_cooldown) != ceili(remaining_cooldown) or remaining_cooldown == 0.0)
+				)
+		_skill_cooldowns[weapon_id] = current_skill_cooldowns
+	if skill_cooldown_changed:
+		_emit_skill_state()
 	_update_reload_indicator()
 	if _melee_windup_time > 0.0:
 		_melee_windup_time = maxf(0.0, _melee_windup_time - delta)
@@ -664,7 +1213,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var movement := _movement_input()
-	if movement.length_squared() > 0.01:
+	if movement.length_squared() > 0.01 and _active_skill_id.is_empty():
 		_facing = movement.normalized()
 
 	if Input.is_action_just_pressed("attack"):
@@ -673,6 +1222,12 @@ func _physics_process(delta: float) -> void:
 		switch_weapon()
 	if Input.is_action_just_pressed("dodge"):
 		request_dodge()
+	if Input.is_action_just_pressed("skill_1"):
+		activate_skill(0)
+	if Input.is_action_just_pressed("skill_2"):
+		activate_skill(1)
+	if Input.is_action_just_pressed("skill_3"):
+		activate_skill(2)
 
 	if _dodge_time > 0.0:
 		_dodge_time = maxf(0.0, _dodge_time - delta)
@@ -692,14 +1247,7 @@ func _physics_process(delta: float) -> void:
 
 
 func _movement_input() -> Vector2:
-	var movement := Input.get_vector("move_left", "move_right", "move_up", "move_down")
-	if touch_controls is TouchControls:
-		(touch_controls as TouchControls).set_keyboard_movement(movement)
-	if touch_controls != null and touch_controls.has_method("get_movement_vector"):
-		var touch_movement: Vector2 = touch_controls.call("get_movement_vector")
-		if touch_movement.length_squared() > movement.length_squared():
-			movement = touch_movement
-	return movement.limit_length(1.0)
+	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
 
 
 func _update_facing_pose(delta: float) -> void:
@@ -739,6 +1287,38 @@ func _play_directional_animation(animation: StringName) -> void:
 		return
 	if _directional_sprite.animation != directional_animation or not _directional_sprite.is_playing():
 		_directional_sprite.play(directional_animation)
+
+
+func _build_skill_sprite_frames() -> SpriteFrames:
+	var sprite_frames := SpriteFrames.new()
+	sprite_frames.remove_animation("default")
+	for skill_id in SKILL_ANIMATION_ROWS:
+		var row := int(SKILL_ANIMATION_ROWS[skill_id])
+		var animation_name := StringName("skill_%s" % skill_id)
+		sprite_frames.add_animation(animation_name)
+		sprite_frames.set_animation_speed(animation_name, float(SKILL_ANIMATION_SPEEDS[skill_id]))
+		sprite_frames.set_animation_loop(animation_name, false)
+		for frame_index in range(8):
+			var frame := AtlasTexture.new()
+			frame.atlas = SKILL_ANIMATION_SHEET
+			frame.region = Rect2(
+				float(frame_index) * SKILL_FRAME_WIDTH,
+				float(row) * SKILL_FRAME_HEIGHT,
+				SKILL_FRAME_WIDTH,
+				SKILL_FRAME_HEIGHT
+			)
+			sprite_frames.add_frame(animation_name, frame)
+	return sprite_frames
+
+
+func get_skill_cooldowns(weapon_id: StringName = &"") -> Array[float]:
+	var requested_weapon := weapon_id
+	if requested_weapon.is_empty():
+		requested_weapon = _current_weapon().weapon_id
+	var cooldowns: Array[float] = []
+	for value in _skill_cooldowns.get(requested_weapon, []):
+		cooldowns.append(float(value))
+	return cooldowns
 
 
 func _build_directional_sprite_frames() -> SpriteFrames:
