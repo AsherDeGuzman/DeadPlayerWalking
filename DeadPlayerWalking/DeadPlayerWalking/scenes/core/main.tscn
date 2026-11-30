@@ -1,71 +1,48 @@
-[gd_scene load_steps=16 format=3]
+[gd_scene load_steps=21 format=3]
 
 [ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
 [ext_resource type="Script" path="res://scripts/run_manager.gd" id="2_runs"]
 [ext_resource type="PackedScene" path="res://scenes/core/level01.tscn" id="3_level"]
-[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Asset 47 — Main menu background.png" id="4_menu_bg"]
+[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Menus/Menu Backdrop — Profile Registry.png" id="4_profile_bg"]
+[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Menus/Menu Panel Frame 9Slice.png" id="5_panel_frame"]
+[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Menus/Menu Button Primary 9Slice.png" id="6_btn_primary"]
+[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Menus/Menu Button Secondary 9Slice.png" id="7_btn_secondary"]
+[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Menus/Menu Button Hover 9Slice.png" id="8_btn_hover"]
+[ext_resource type="Texture2D" path="res://ASSETS/UI ASSETS/Menus/Menu Ornamental Divider.png" id="9_divider"]
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tutorial_card"]
-bg_color = Color(0.028, 0.018, 0.030, 0.98)
-border_color = Color(0.46, 0.19, 0.27, 1)
-border_width_left = 2
-border_width_top = 2
-border_width_right = 2
-border_width_bottom = 2
-corner_radius_top_left = 3
-corner_radius_top_right = 3
-corner_radius_bottom_right = 3
-corner_radius_bottom_left = 3
-shadow_color = Color(0, 0, 0, 0.78)
-shadow_size = 16
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_gothic_card"]
+texture = ExtResource("5_panel_frame")
+texture_margin_left = 36.0
+texture_margin_top = 36.0
+texture_margin_right = 36.0
+texture_margin_bottom = 36.0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tutorial_button"]
-bg_color = Color(0.10, 0.055, 0.075, 1)
-border_color = Color(0.54, 0.22, 0.30, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_btn_secondary"]
+texture = ExtResource("7_btn_secondary")
+texture_margin_left = 28.0
+texture_margin_top = 14.0
+texture_margin_right = 28.0
+texture_margin_bottom = 14.0
+content_margin_left = 12.0
+content_margin_right = 12.0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tutorial_button_hover"]
-bg_color = Color(0.20, 0.07, 0.10, 1)
-border_color = Color(1, 0.35, 0.44, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_btn_hover"]
+texture = ExtResource("8_btn_hover")
+texture_margin_left = 28.0
+texture_margin_top = 14.0
+texture_margin_right = 28.0
+texture_margin_bottom = 14.0
+content_margin_left = 12.0
+content_margin_right = 12.0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_primary_button"]
-bg_color = Color(0.44, 0.11, 0.17, 1)
-border_color = Color(0.95, 0.33, 0.43, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
-
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_primary_button_hover"]
-bg_color = Color(0.58, 0.15, 0.22, 1)
-border_color = Color(1, 0.52, 0.58, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_btn_primary"]
+texture = ExtResource("6_btn_primary")
+texture_margin_left = 28.0
+texture_margin_top = 14.0
+texture_margin_right = 28.0
+texture_margin_bottom = 14.0
+content_margin_left = 12.0
+content_margin_right = 12.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_button_disabled"]
 bg_color = Color(0.08, 0.065, 0.08, 0.9)
@@ -80,8 +57,8 @@ corner_radius_bottom_right = 2
 corner_radius_bottom_left = 2
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_field"]
-bg_color = Color(0.055, 0.036, 0.052, 1)
-border_color = Color(0.38, 0.21, 0.27, 1)
+bg_color = Color(0.055, 0.036, 0.052, 0.96)
+border_color = Color(0.42, 0.23, 0.30, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
@@ -94,7 +71,7 @@ content_margin_left = 12.0
 content_margin_right = 12.0
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_input_focus"]
-bg_color = Color(0.075, 0.045, 0.068, 1)
+bg_color = Color(0.075, 0.045, 0.068, 0.98)
 border_color = Color(1, 0.34, 0.44, 1)
 border_width_left = 1
 border_width_top = 1
@@ -107,17 +84,15 @@ corner_radius_bottom_left = 2
 content_margin_left = 12.0
 content_margin_right = 12.0
 
-[sub_resource type="StyleBoxFlat" id="StyleBoxFlat_danger_button"]
-bg_color = Color(0.22, 0.055, 0.08, 1)
-border_color = Color(0.72, 0.22, 0.29, 1)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-corner_radius_top_left = 2
-corner_radius_top_right = 2
-corner_radius_bottom_right = 2
-corner_radius_bottom_left = 2
+[sub_resource type="StyleBoxTexture" id="StyleBoxTexture_danger_button"]
+texture = ExtResource("7_btn_secondary")
+texture_margin_left = 28.0
+texture_margin_top = 14.0
+texture_margin_right = 28.0
+texture_margin_bottom = 14.0
+content_margin_left = 12.0
+content_margin_right = 12.0
+modulate_color = Color(1, 0.68, 0.72, 1)
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_tutorial_focus"]
 bg_color = Color(1, 0.18, 0.3, 0.10)
@@ -133,7 +108,7 @@ corner_radius_bottom_left = 3
 
 [sub_resource type="StyleBoxFlat" id="StyleBoxFlat_profile_summary"]
 bg_color = Color(0.052, 0.032, 0.048, 0.95)
-border_color = Color(0.30, 0.16, 0.22, 1)
+border_color = Color(0.38, 0.20, 0.28, 1)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
@@ -170,31 +145,31 @@ mouse_filter = 2
 [node name="TutorialButton" type="Button" parent="TutorialLayer/TutorialRoot"]
 visible = false
 layout_mode = 0
-offset_left = 838.0
-offset_top = 48.0
-offset_right = 966.0
-offset_bottom = 90.0
-theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
-theme_override_colors/font_hover_color = Color(1, 0.48, 0.54, 1)
+offset_left = 830.0
+offset_top = 44.0
+offset_right = 972.0
+offset_bottom = 86.0
+theme_override_colors/font_color = Color(0.95, 0.91, 0.88, 1)
+theme_override_colors/font_hover_color = Color(1, 0.92, 0.86, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_secondary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 text = "HOW TO PLAY"
 
 [node name="ProfileButton" type="Button" parent="TutorialLayer/TutorialRoot"]
 visible = false
 layout_mode = 0
-offset_left = 978.0
-offset_top = 48.0
-offset_right = 1114.0
-offset_bottom = 90.0
-theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
-theme_override_colors/font_hover_color = Color(1, 0.48, 0.54, 1)
+offset_left = 982.0
+offset_top = 44.0
+offset_right = 1130.0
+offset_bottom = 86.0
+theme_override_colors/font_color = Color(0.95, 0.91, 0.88, 1)
+theme_override_colors/font_hover_color = Color(1, 0.92, 0.86, 1)
 theme_override_font_sizes/font_size = 12
-theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_secondary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 clip_text = true
 text_overrun_behavior = 3
 text = "PROFILE"
@@ -247,34 +222,27 @@ offset_left = 760.0
 offset_top = 420.0
 offset_right = 1230.0
 offset_bottom = 684.0
-theme_override_styles/panel = SubResource("StyleBoxFlat_tutorial_card")
+theme_override_styles/panel = SubResource("StyleBoxTexture_gothic_card")
 mouse_filter = 1
-
-[node name="AccentBar" type="ColorRect" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
-layout_mode = 0
-offset_right = 470.0
-offset_bottom = 4.0
-color = Color(1, 0.25, 0.35, 1)
-mouse_filter = 2
 
 [node name="Heading" type="Label" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
-offset_left = 24.0
-offset_top = 16.0
+offset_left = 26.0
+offset_top = 18.0
 offset_right = 356.0
-offset_bottom = 48.0
-theme_override_colors/font_color = Color(0.95, 0.92, 0.89, 1)
-theme_override_font_sizes/font_size = 21
+offset_bottom = 50.0
+theme_override_colors/font_color = Color(0.96, 0.92, 0.89, 1)
+theme_override_font_sizes/font_size = 20
 text = "HOW THE DUNGEON WORKS"
 vertical_alignment = 1
 
 [node name="StepCounter" type="Label" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
 offset_left = 362.0
-offset_top = 18.0
-offset_right = 446.0
-offset_bottom = 46.0
-theme_override_colors/font_color = Color(1, 0.42, 0.50, 1)
+offset_top = 20.0
+offset_right = 444.0
+offset_bottom = 48.0
+theme_override_colors/font_color = Color(1, 0.44, 0.52, 1)
 theme_override_font_sizes/font_size = 14
 text = "01 / 07"
 horizontal_alignment = 2
@@ -282,28 +250,28 @@ vertical_alignment = 1
 
 [node name="StepProgress" type="HBoxContainer" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
-offset_left = 24.0
+offset_left = 26.0
 offset_top = 56.0
-offset_right = 446.0
+offset_right = 444.0
 offset_bottom = 63.0
 theme_override_constants/separation = 5
 mouse_filter = 2
 
 [node name="TargetTitle" type="Label" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
-offset_left = 24.0
+offset_left = 26.0
 offset_top = 78.0
-offset_right = 446.0
+offset_right = 444.0
 offset_bottom = 106.0
-theme_override_colors/font_color = Color(1, 0.42, 0.48, 1)
+theme_override_colors/font_color = Color(1, 0.44, 0.50, 1)
 theme_override_font_sizes/font_size = 18
 text = "SURVIVE THE DUNGEON"
 
 [node name="Description" type="Label" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
-offset_left = 24.0
+offset_left = 26.0
 offset_top = 112.0
-offset_right = 446.0
+offset_right = 444.0
 offset_bottom = 192.0
 theme_override_colors/font_color = Color(0.89, 0.86, 0.84, 1)
 theme_override_font_sizes/font_size = 14
@@ -312,30 +280,30 @@ autowrap_mode = 3
 
 [node name="BackToMenu" type="Button" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
-offset_left = 24.0
-offset_top = 204.0
+offset_left = 26.0
+offset_top = 202.0
 offset_right = 224.0
 offset_bottom = 246.0
-theme_override_colors/font_color = Color(0.88, 0.84, 0.82, 1)
-theme_override_colors/font_hover_color = Color(1, 0.48, 0.54, 1)
+theme_override_colors/font_color = Color(0.90, 0.86, 0.84, 1)
+theme_override_colors/font_hover_color = Color(1, 0.92, 0.88, 1)
 theme_override_font_sizes/font_size = 13
-theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_secondary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 text = "EXIT TUTORIAL"
 
 [node name="StartRun" type="Button" parent="TutorialLayer/TutorialRoot/TutorialPanel/Card"]
 layout_mode = 0
 offset_left = 246.0
-offset_top = 204.0
-offset_right = 446.0
+offset_top = 202.0
+offset_right = 444.0
 offset_bottom = 246.0
 theme_override_colors/font_color = Color(0.98, 0.95, 0.92, 1)
-theme_override_colors/font_hover_color = Color(1, 0.95, 0.90, 1)
+theme_override_colors/font_hover_color = Color(1, 0.96, 0.90, 1)
 theme_override_font_sizes/font_size = 13
-theme_override_styles/normal = SubResource("StyleBoxFlat_primary_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_primary_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_primary_button_hover")
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_primary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 text = "NEXT"
 
 [node name="ProfileLayer" type="CanvasLayer" parent="."]
@@ -355,7 +323,7 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-texture = ExtResource("4_menu_bg")
+texture = ExtResource("4_profile_bg")
 expand_mode = 1
 stretch_mode = 6
 mouse_filter = 2
@@ -367,72 +335,79 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-color = Color(0.012, 0.009, 0.016, 0.74)
+color = Color(0.012, 0.008, 0.018, 0.44)
 mouse_filter = 2
 
 [node name="Card" type="Panel" parent="ProfileLayer/ProfileRoot"]
 layout_mode = 0
 offset_left = 300.0
-offset_top = 74.0
+offset_top = 64.0
 offset_right = 980.0
-offset_bottom = 646.0
-theme_override_styles/panel = SubResource("StyleBoxFlat_tutorial_card")
-
-[node name="AccentBar" type="ColorRect" parent="ProfileLayer/ProfileRoot/Card"]
-layout_mode = 0
-offset_right = 680.0
-offset_bottom = 4.0
-color = Color(1, 0.25, 0.35, 1)
-mouse_filter = 2
+offset_bottom = 656.0
+theme_override_styles/panel = SubResource("StyleBoxTexture_gothic_card")
 
 [node name="Kicker" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 22.0
+offset_top = 24.0
 offset_right = 636.0
-offset_bottom = 42.0
-theme_override_colors/font_color = Color(1, 0.34, 0.42, 1)
+offset_bottom = 44.0
+theme_override_colors/font_color = Color(1, 0.36, 0.45, 1)
 theme_override_font_sizes/font_size = 12
 text = "D E A D   P L A Y E R   W A L K I N G   /   S U R V I V O R   R E G I S T R Y"
+horizontal_alignment = 1
 
 [node name="Heading" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 42.0
-offset_top = 44.0
+offset_top = 46.0
 offset_right = 636.0
 offset_bottom = 86.0
-theme_override_colors/font_color = Color(0.95, 0.92, 0.89, 1)
+theme_override_colors/font_color = Color(0.96, 0.92, 0.89, 1)
 theme_override_font_sizes/font_size = 32
 text = "WHO'S PLAYING?"
+horizontal_alignment = 1
 vertical_alignment = 1
+
+[node name="Divider" type="TextureRect" parent="ProfileLayer/ProfileRoot/Card"]
+layout_mode = 0
+offset_left = 140.0
+offset_top = 86.0
+offset_right = 540.0
+offset_bottom = 114.0
+texture = ExtResource("9_divider")
+expand_mode = 1
+stretch_mode = 5
+mouse_filter = 2
 
 [node name="Description" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
-offset_left = 44.0
-offset_top = 90.0
-offset_right = 636.0
-offset_bottom = 136.0
-theme_override_colors/font_color = Color(0.77, 0.65, 0.60, 1)
-theme_override_font_sizes/font_size = 14
+offset_left = 48.0
+offset_top = 118.0
+offset_right = 632.0
+offset_bottom = 158.0
+theme_override_colors/font_color = Color(0.80, 0.69, 0.64, 1)
+theme_override_font_sizes/font_size = 13
 text = "Each username keeps its own scrap, permanent upgrades, run history, and Previous Selves."
+horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="SavedProfilesTitle" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 152.0
+offset_top = 172.0
 offset_right = 636.0
-offset_bottom = 174.0
-theme_override_colors/font_color = Color(0.90, 0.72, 0.50, 1)
-theme_override_font_sizes/font_size = 13
+offset_bottom = 194.0
+theme_override_colors/font_color = Color(0.92, 0.75, 0.52, 1)
+theme_override_font_sizes/font_size = 12
 text = "CONTINUE A SAVED PROFILE"
 
 [node name="SavedProfiles" type="OptionButton" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 180.0
+offset_top = 200.0
 offset_right = 636.0
-offset_bottom = 226.0
+offset_bottom = 246.0
 theme_override_colors/font_color = Color(0.95, 0.92, 0.89, 1)
 theme_override_font_sizes/font_size = 15
 theme_override_styles/normal = SubResource("StyleBoxFlat_input_field")
@@ -443,9 +418,9 @@ theme_override_styles/focus = SubResource("StyleBoxFlat_input_focus")
 [node name="ProfileSummaryPanel" type="Panel" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 234.0
+offset_top = 254.0
 offset_right = 636.0
-offset_bottom = 268.0
+offset_bottom = 288.0
 theme_override_styles/panel = SubResource("StyleBoxFlat_profile_summary")
 mouse_filter = 2
 
@@ -455,7 +430,7 @@ offset_left = 14.0
 offset_top = 2.0
 offset_right = 578.0
 offset_bottom = 32.0
-theme_override_colors/font_color = Color(0.84, 0.77, 0.73, 1)
+theme_override_colors/font_color = Color(0.86, 0.79, 0.75, 1)
 theme_override_font_sizes/font_size = 12
 text = "Select a saved profile to inspect its record."
 vertical_alignment = 1
@@ -463,60 +438,60 @@ vertical_alignment = 1
 [node name="DeleteProfile" type="Button" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 280.0
+offset_top = 300.0
 offset_right = 248.0
-offset_bottom = 326.0
-theme_override_colors/font_color = Color(0.95, 0.82, 0.84, 1)
-theme_override_colors/font_hover_color = Color(1, 0.64, 0.68, 1)
+offset_bottom = 348.0
+theme_override_colors/font_color = Color(0.96, 0.80, 0.83, 1)
+theme_override_colors/font_hover_color = Color(1, 0.92, 0.88, 1)
 theme_override_colors/font_disabled_color = Color(0.45, 0.40, 0.44, 1)
-theme_override_font_sizes/font_size = 14
-theme_override_styles/normal = SubResource("StyleBoxFlat_danger_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxTexture_danger_button")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_button_disabled")
 text = "DELETE PROFILE"
 
 [node name="ContinueProfile" type="Button" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 388.0
-offset_top = 280.0
+offset_top = 300.0
 offset_right = 636.0
-offset_bottom = 326.0
+offset_bottom = 348.0
 theme_override_colors/font_color = Color(0.98, 0.95, 0.92, 1)
-theme_override_colors/font_hover_color = Color(1, 0.95, 0.90, 1)
+theme_override_colors/font_hover_color = Color(1, 0.96, 0.90, 1)
 theme_override_colors/font_disabled_color = Color(0.45, 0.40, 0.44, 1)
-theme_override_font_sizes/font_size = 15
-theme_override_styles/normal = SubResource("StyleBoxFlat_primary_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_primary_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_primary_button_hover")
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_primary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 theme_override_styles/disabled = SubResource("StyleBoxFlat_button_disabled")
 text = "CONTINUE"
 
 [node name="SectionDivider" type="ColorRect" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 352.0
+offset_top = 374.0
 offset_right = 636.0
-offset_bottom = 354.0
-color = Color(0.32, 0.16, 0.22, 0.75)
+offset_bottom = 376.0
+color = Color(0.44, 0.22, 0.30, 0.72)
 mouse_filter = 2
 
 [node name="NewProfileTitle" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 372.0
+offset_top = 394.0
 offset_right = 636.0
-offset_bottom = 396.0
-theme_override_colors/font_color = Color(0.90, 0.72, 0.50, 1)
-theme_override_font_sizes/font_size = 13
+offset_bottom = 416.0
+theme_override_colors/font_color = Color(0.92, 0.75, 0.52, 1)
+theme_override_font_sizes/font_size = 12
 text = "CREATE A NEW PROFILE"
 
 [node name="UsernameInput" type="LineEdit" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 404.0
+offset_top = 424.0
 offset_right = 432.0
-offset_bottom = 450.0
+offset_bottom = 472.0
 theme_override_colors/font_color = Color(0.96, 0.93, 0.90, 1)
 theme_override_colors/font_placeholder_color = Color(0.55, 0.46, 0.50, 1)
 theme_override_colors/caret_color = Color(1, 0.36, 0.46, 1)
@@ -529,23 +504,23 @@ max_length = 20
 [node name="CreateProfile" type="Button" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 448.0
-offset_top = 404.0
+offset_top = 424.0
 offset_right = 636.0
-offset_bottom = 450.0
+offset_bottom = 472.0
 theme_override_colors/font_color = Color(0.95, 0.92, 0.89, 1)
-theme_override_colors/font_hover_color = Color(1, 0.55, 0.60, 1)
-theme_override_font_sizes/font_size = 14
-theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.88, 1)
+theme_override_font_sizes/font_size = 13
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_secondary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 text = "CREATE PROFILE"
 
 [node name="Status" type="Label" parent="ProfileLayer/ProfileRoot/Card"]
 layout_mode = 0
 offset_left = 44.0
-offset_top = 468.0
+offset_top = 490.0
 offset_right = 636.0
-offset_bottom = 528.0
+offset_bottom = 550.0
 theme_override_colors/font_color = Color(1, 0.45, 0.50, 1)
 theme_override_font_sizes/font_size = 14
 autowrap_mode = 3
@@ -573,63 +548,58 @@ mouse_filter = 0
 [node name="Card" type="Panel" parent="ProfileLayer/ProfileRoot/DeleteConfirmation"]
 layout_mode = 0
 offset_left = 370.0
-offset_top = 228.0
+offset_top = 224.0
 offset_right = 910.0
-offset_bottom = 492.0
-theme_override_styles/panel = SubResource("StyleBoxFlat_tutorial_card")
-
-[node name="AccentBar" type="ColorRect" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
-layout_mode = 0
-offset_right = 540.0
-offset_bottom = 4.0
-color = Color(1, 0.25, 0.35, 1)
-mouse_filter = 2
+offset_bottom = 496.0
+theme_override_styles/panel = SubResource("StyleBoxTexture_gothic_card")
 
 [node name="Heading" type="Label" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
 layout_mode = 0
-offset_left = 28.0
-offset_top = 24.0
-offset_right = 512.0
-offset_bottom = 60.0
-theme_override_colors/font_color = Color(1, 0.40, 0.48, 1)
-theme_override_font_sizes/font_size = 23
+offset_left = 32.0
+offset_top = 26.0
+offset_right = 508.0
+offset_bottom = 62.0
+theme_override_colors/font_color = Color(1, 0.42, 0.50, 1)
+theme_override_font_sizes/font_size = 22
 text = "DELETE THIS PROFILE?"
+horizontal_alignment = 1
 vertical_alignment = 1
 
 [node name="Description" type="Label" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
 layout_mode = 0
-offset_left = 28.0
-offset_top = 72.0
-offset_right = 512.0
-offset_bottom = 166.0
+offset_left = 34.0
+offset_top = 74.0
+offset_right = 506.0
+offset_bottom = 168.0
 theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
 theme_override_font_sizes/font_size = 15
+horizontal_alignment = 1
 autowrap_mode = 3
 
 [node name="Cancel" type="Button" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
 layout_mode = 0
-offset_left = 28.0
-offset_top = 186.0
-offset_right = 236.0
-offset_bottom = 234.0
+offset_left = 34.0
+offset_top = 188.0
+offset_right = 238.0
+offset_bottom = 238.0
 theme_override_colors/font_color = Color(0.94, 0.91, 0.88, 1)
-theme_override_colors/font_hover_color = Color(1, 0.48, 0.54, 1)
-theme_override_font_sizes/font_size = 15
-theme_override_styles/normal = SubResource("StyleBoxFlat_tutorial_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_tutorial_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_tutorial_button_hover")
+theme_override_colors/font_hover_color = Color(1, 0.94, 0.88, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_secondary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 text = "KEEP PROFILE"
 
 [node name="Confirm" type="Button" parent="ProfileLayer/ProfileRoot/DeleteConfirmation/Card"]
 layout_mode = 0
-offset_left = 276.0
-offset_top = 186.0
-offset_right = 512.0
-offset_bottom = 234.0
+offset_left = 274.0
+offset_top = 188.0
+offset_right = 506.0
+offset_bottom = 238.0
 theme_override_colors/font_color = Color(0.98, 0.94, 0.92, 1)
-theme_override_colors/font_hover_color = Color(1, 0.94, 0.90, 1)
-theme_override_font_sizes/font_size = 15
-theme_override_styles/normal = SubResource("StyleBoxFlat_primary_button")
-theme_override_styles/hover = SubResource("StyleBoxFlat_primary_button_hover")
-theme_override_styles/pressed = SubResource("StyleBoxFlat_primary_button_hover")
+theme_override_colors/font_hover_color = Color(1, 0.96, 0.90, 1)
+theme_override_font_sizes/font_size = 14
+theme_override_styles/normal = SubResource("StyleBoxTexture_btn_primary")
+theme_override_styles/hover = SubResource("StyleBoxTexture_btn_hover")
+theme_override_styles/pressed = SubResource("StyleBoxTexture_btn_hover")
 text = "DELETE PERMANENTLY"

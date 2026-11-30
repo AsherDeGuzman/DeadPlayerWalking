@@ -15,6 +15,8 @@ ASSETS/
 |-- PLAYER ASSETS/
 |-- SKILL ASSETS/
 |-- UI ASSETS/
+|   |-- HUD/
+|   `-- Menus/
 |-- VISUAL EFFECTS ASSETS/
 `-- WEAPON ASSETS/
 scenes/
@@ -49,7 +51,8 @@ tests/
 - `RunManager` persists each death's floor, room, and room-local position so a later run places that PreviousSelf at its grave site instead of a fixed floor.
 - `resources/enemies/` configures the deterministic skeleton, aggressive-creature, and ranged-archer archetypes and their combat tuning.
 - `scenes/projectiles/` contains the independent crossbow projectile scene.
-- `scenes/ui/` contains the HUD CanvasLayer and its `UI > Screen` grouping, including the authored `FloorTransition` (`FloorCutsceneController`) cutscene subtree driven by `scripts/ui/floor_cutscene.gd` and the bespoke per-floor illustrations in `ASSETS/FLOOR CUTSCENE ASSETS/`, atmospheric ember overlay in `ASSETS/VISUAL EFFECTS ASSETS/`, and gothic floor crest in `ASSETS/UI ASSETS/`.
+- `scenes/ui/` contains the HUD CanvasLayer and its `UI > Screen` grouping, including the authored `FloorTransition` (`FloorCutsceneController`) cutscene subtree driven by `scripts/ui/floor_cutscene.gd` and the bespoke per-floor illustrations in `ASSETS/FLOOR CUTSCENE ASSETS/`, atmospheric ember overlay in `ASSETS/VISUAL EFFECTS ASSETS/`, and gothic floor crest in `ASSETS/UI ASSETS/`. The in-game HUD (`scripts/hud.gd`) removes the legacy full-width top header bar and renders floating gothic overlays (top-left character vitals medallion, health bar, and weapon pill; top-right floor/room pill, scrap counter pill, and pause medallion; top-center boss bar and combat toasts; and bottom skill bar) sourced from `ASSETS/UI ASSETS/HUD/`.
+- `scenes/core/main.tscn` and `scripts/main.gd` render all overhauled menus (Profile Registry, Main Title Sanctuary, Forge Workshop / Permanent Upgrades, Run Summary, Settings, Pause Menu, Abandon Confirmation, and Tutorial Card) using the dark-gothic backdrops, 9-slice frames, forged buttons, sigil, and ornamental dividers organized under `ASSETS/UI ASSETS/Menus/`.
 - `scripts/` separates player, enemy, run, room, weapon, audio, HUD, and touch-control behavior.
 - `resources/dungeon/`, `resources/enemies/`, and `resources/weapons/` hold configurable floor, enemy, and weapon data.
 - `tests/smoke_test.gd` is the integration test for the playable run.

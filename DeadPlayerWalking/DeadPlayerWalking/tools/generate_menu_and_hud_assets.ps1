@@ -170,7 +170,7 @@ public static class MenuAndHudAssetGenerator
                 {
                     g.InterpolationMode = InterpolationMode.HighQualityBicubic;
                     g.SmoothingMode = SmoothingMode.HighQuality;
-                    g.DrawImage(mainMenuSrc, new Rectangle(75, -10, 1320, 742));
+                    g.DrawImage(mainMenuSrc, new Rectangle(0, -14, 1340, 754));
                     using (LinearGradientBrush leftGrad = new LinearGradientBrush(new Rectangle(0, 0, 740, 720), Color.FromArgb(245, 7, 4, 10), Color.FromArgb(0, 7, 4, 10), LinearGradientMode.Horizontal))
                     {
                         ColorBlend cb = new ColorBlend();
@@ -340,12 +340,19 @@ public static class MenuAndHudAssetGenerator
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             DrawRadialGlow(g, 96, 96, 82, 82, Color.FromArgb(115, 240, 38, 66));
             PointF[] outerDia = Pts(96, 12, 180, 96, 96, 180, 12, 96);
-            DrawBeveledPolygon(g, outerDia, Color.FromArgb(245, 34, 14, 24), Color.FromArgb(250, 16, 7, 14), Color.FromArgb(255, 8, 4, 10), Color.FromArgb(255, 224, 68, 90), Color.FromArgb(190, 255, 168, 178), 3f);
-            PointF[] innerDia = Pts(96, 28, 164, 96, 96, 164, 28, 96);
-            using (Pen ip = new Pen(Color.FromArgb(120, 185, 152, 166), 1.6f))
+            DrawBeveledPolygon(g, outerDia, Color.FromArgb(245, 34, 14, 24), Color.FromArgb(250, 16, 7, 14), Color.FromArgb(255, 8, 4, 10), Color.FromArgb(255, 224, 68, 90), Color.Transparent, 3f);
+            PointF[] innerDia = Pts(96, 26, 166, 96, 96, 166, 26, 96);
+            using (Pen ip = new Pen(Color.FromArgb(130, 185, 152, 166), 1.6f))
                 g.DrawPolygon(ip, innerDia);
-            Rectangle centerCrop = new Rectangle(crest.Width / 2 - crest.Height / 2, 0, crest.Height, crest.Height);
-            g.DrawImage(crest, new Rectangle(34, 34, 124, 124), centerCrop, GraphicsUnit.Pixel);
+            using (GraphicsPath clipDia = new GraphicsPath())
+            {
+                clipDia.AddPolygon(Pts(96, 20, 172, 96, 96, 172, 20, 96));
+                GraphicsState st = g.Save();
+                g.SetClip(clipDia);
+                Rectangle centerCrop = new Rectangle(crest.Width / 2 - crest.Height / 2, 0, crest.Height, crest.Height);
+                g.DrawImage(crest, new Rectangle(24, 24, 144, 144), centerCrop, GraphicsUnit.Pixel);
+                g.Restore(st);
+            }
             bmp.Save(Path.Combine(menuDir, "Menu Title Sigil.png"), ImageFormat.Png);
         }
     }
@@ -360,7 +367,7 @@ public static class MenuAndHudAssetGenerator
             g.SmoothingMode = SmoothingMode.HighQuality;
             DrawRadialGlow(g, 64, 64, 58, 58, Color.FromArgb(110, 255, 36, 62));
             PointF[] frame = Pts(64, 8, 120, 64, 64, 120, 8, 64);
-            DrawBeveledPolygon(g, frame, Color.FromArgb(248, 36, 18, 28), Color.FromArgb(252, 16, 8, 14), Color.FromArgb(255, 6, 3, 8), Color.FromArgb(255, 168, 128, 142), Color.FromArgb(200, 255, 108, 128), 2.8f);
+            DrawBeveledPolygon(g, frame, Color.FromArgb(248, 36, 18, 28), Color.FromArgb(252, 16, 8, 14), Color.FromArgb(255, 6, 3, 8), Color.FromArgb(255, 168, 128, 142), Color.Transparent, 2.8f);
             using (GraphicsPath heart = new GraphicsPath())
             {
                 heart.AddBezier(64, 90, 34, 70, 32, 42, 50, 40);

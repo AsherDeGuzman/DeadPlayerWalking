@@ -176,15 +176,19 @@ func _run_tests() -> void:
 	)
 	var title_root := main.get("_screen_root") as Control
 	var title_background := title_root.get_node_or_null("Background") as TextureRect if title_root != null else null
+	var title_emblem_sigil := title_root.find_child("TitleEmblemSigil", true, false) as TextureRect if title_root != null else null
 	_expect(
 		title_background != null
-		and title_background.texture.resource_path == "res://ASSETS/UI ASSETS/Asset 47 — Main menu background.png",
-		"The title redesign should preserve its existing background asset."
+		and title_background.texture.resource_path == "res://ASSETS/UI ASSETS/Menus/Menu Backdrop — Title Sanctuary.png",
+		"The title overhaul should use the new Title Sanctuary backdrop asset."
 	)
 	_expect(
 		title_root.get_node_or_null("TitleFrame") is PanelContainer
-		and title_root.get_node_or_null("TitleEmblem") is PanelContainer,
-		"The title design should include the thin frame and upper-right emblem."
+		and title_root.get_node_or_null("TitleEmblem") is PanelContainer
+		and title_emblem_sigil != null
+		and title_emblem_sigil.texture != null
+		and title_emblem_sigil.texture.resource_path == "res://ASSETS/UI ASSETS/Menus/Menu Title Sigil.png",
+		"The title design should include the gothic frame and sigil emblem."
 	)
 	var tutorial_root := main.get_node_or_null("TutorialLayer/TutorialRoot") as Control
 	var tutorial_panel := tutorial_root.get_node_or_null("TutorialPanel") as Control if tutorial_root != null else null
@@ -249,15 +253,25 @@ func _run_tests() -> void:
 		"The HUD interface should be organized under its UI control."
 	)
 	var hud_root := saved_level.find_child("HudRoot", true, false) as Control if saved_level != null else null
-	var top_hud_art := hud_root.find_child("TopHudArtwork", true, false) as TextureRect if hud_root != null else null
+	var top_hud_art := hud_root.find_child("TopHudArtwork", true, false) if hud_root != null else null
+	var vitals_medallion := hud_root.find_child("VitalsMedallion", true, false) as TextureRect if hud_root != null else null
+	var health_frame := hud_root.find_child("HealthFrame", true, false) as NinePatchRect if hud_root != null else null
+	var scrap_emblem := hud_root.find_child("ScrapEmblem", true, false) as TextureRect if hud_root != null else null
+	var pause_icon := hud_root.find_child("PauseIcon", true, false) as TextureRect if hud_root != null else null
 	_expect(
 		hud_root != null
 		and not hud_root is ColorRect
-		and top_hud_art != null
-		and top_hud_art.texture is AtlasTexture
-		and (top_hud_art.texture as AtlasTexture).atlas.resource_path.contains("Top HUD@2x.png")
+		and top_hud_art == null
+		and vitals_medallion != null
+		and vitals_medallion.texture.resource_path == "res://ASSETS/UI ASSETS/HUD/Hud Vitals Medallion.png"
+		and health_frame != null
+		and health_frame.texture.resource_path == "res://ASSETS/UI ASSETS/HUD/Hud Health Frame 9Slice.png"
+		and scrap_emblem != null
+		and scrap_emblem.texture.resource_path == "res://ASSETS/UI ASSETS/HUD/Hud Scrap Emblem.png"
+		and pause_icon != null
+		and pause_icon.texture.resource_path == "res://ASSETS/UI ASSETS/HUD/Hud Pause Button.png"
 		and hud_root.find_child("PauseButton", true, false) is Button,
-		"The top HUD should use the supplied Top HUD banner artwork."
+		"The in-game HUD should remove the full-width top header bar and display floating gothic overlays."
 	)
 	_expect(
 		saved_level != null and saved_level.get_node_or_null("Player/CollisionShape2D") is CollisionShape2D,
@@ -359,10 +373,12 @@ func _run_tests() -> void:
 		var effects_slider := main_screen.find_child("SfxVolume", true, false) as HSlider
 		_expect(music_slider != null and effects_slider != null, "Settings should expose music and effect volume controls.")
 		var settings_action := _find_button(main_screen, "SAVE AND RETURN")
-		var action_style := settings_action.get_theme_stylebox("normal") as StyleBoxFlat if settings_action != null else null
+		var action_style := settings_action.get_theme_stylebox("normal") as StyleBoxTexture if settings_action != null else null
 		_expect(
-			action_style != null and action_style.border_color == Color("56303b"),
-			"Settings actions should use the shared dark-and-red button treatment."
+			action_style != null
+			and action_style.texture != null
+			and action_style.texture.resource_path.contains("ASSETS/UI ASSETS/Menus/Menu Button"),
+			"Settings actions should use the shared forged gothic button artwork."
 		)
 		if music_slider != null and effects_slider != null:
 			music_slider.value = 0.65
@@ -388,10 +404,12 @@ func _run_tests() -> void:
 	_expect(_contains_label(workshop_screen, "+12% sword damage"), "Weapon upgrades should display their descriptions.")
 	_expect(_contains_label(workshop_screen, "+12% bolt damage"), "Both weapon upgrade descriptions should be displayed.")
 	var upgrade_card := workshop_screen.find_child("UpgradeCard", true, false) as PanelContainer
-	var upgrade_card_style := upgrade_card.get_theme_stylebox("panel") as StyleBoxFlat if upgrade_card != null else null
+	var upgrade_card_style := upgrade_card.get_theme_stylebox("panel") as StyleBoxTexture if upgrade_card != null else null
 	_expect(
-		upgrade_card_style != null and is_equal_approx(upgrade_card_style.bg_color.a, 1.0),
-		"Workshop text and controls should sit on an opaque card rather than bleed into the background art."
+		upgrade_card_style != null
+		and upgrade_card_style.texture != null
+		and upgrade_card_style.texture.resource_path == "res://ASSETS/UI ASSETS/Menus/Menu Panel Frame 9Slice.png",
+		"Workshop text and controls should sit on the forged 9-slice gothic frame rather than bleed into the background art."
 	)
 	var health_upgrade_icon := workshop_screen.find_child("healthIcon", true, false) as TextureRect
 	_expect(
@@ -764,7 +782,7 @@ func _run_tests() -> void:
 	var idle_frame := player_sprite.sprite_frames.get_frame_texture("idle", 0) as AtlasTexture
 	var weapon_icon := hud.find_child("WeaponIcon", true, false) as TextureRect
 	var weapon_name := hud.find_child("WeaponName", true, false) as Label
-	var weapon_name_backdrop := hud.find_child("WeaponNameBackdrop", true, false) as ColorRect
+	var weapon_pill := hud.find_child("WeaponPill", true, false) as NinePatchRect
 	_expect(
 		idle_frame != null and idle_frame.atlas.resource_path.begins_with("res://ASSETS/PLAYER ASSETS/"),
 		"Player animations should use the supplied Assets artwork."
@@ -776,12 +794,12 @@ func _run_tests() -> void:
 	)
 	_expect(
 		weapon_name != null
-		and weapon_name_backdrop != null
+		and weapon_pill != null
+		and hud.find_child("WeaponNameBackdrop", true, false) == null
 		and weapon_name.text == "DUNGEON EDGE"
-		and weapon_name.position.x > weapon_name_backdrop.position.x
-		and weapon_name_backdrop.position.x <= 64.0
-		and weapon_name.size.x >= 260.0,
-		"The weapon row should draw one dynamic name over the baked artwork, without duplicating it."
+		and weapon_pill.texture.resource_path == "res://ASSETS/UI ASSETS/HUD/Hud Info Pill 9Slice.png"
+		and weapon_name.size.x >= 150.0,
+		"The weapon overlay should sit inside the floating WeaponPill without any legacy top-header backdrop."
 	)
 	_expect(
 		(player.get_node("WeaponPivot/SwordSprite") as Sprite2D).texture.resource_path.begins_with("res://ASSETS/WEAPON ASSETS/"),

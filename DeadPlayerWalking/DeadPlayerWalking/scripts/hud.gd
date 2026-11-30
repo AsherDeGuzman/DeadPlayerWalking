@@ -1,15 +1,16 @@
 extends CanvasLayer
 
-const TOP_HUD_ART := preload("res://ASSETS/UI ASSETS/Top HUD@2x.png")
+const HUD_VITALS_MEDALLION := preload("res://ASSETS/UI ASSETS/HUD/Hud Vitals Medallion.png")
+const HUD_HEALTH_FRAME := preload("res://ASSETS/UI ASSETS/HUD/Hud Health Frame 9Slice.png")
+const HUD_INFO_PILL := preload("res://ASSETS/UI ASSETS/HUD/Hud Info Pill 9Slice.png")
+const HUD_SCRAP_EMBLEM := preload("res://ASSETS/UI ASSETS/HUD/Hud Scrap Emblem.png")
+const HUD_PAUSE_BUTTON := preload("res://ASSETS/UI ASSETS/HUD/Hud Pause Button.png")
 const WEAPON_ICON_ATLAS := preload("res://ASSETS/WEAPON ASSETS/Asset 16 — Weapon inventory icons.png")
 const SKILL_ICON_ATLAS := preload("res://ASSETS/SKILL ASSETS/SKILL ICONS.jpg")
-const TOP_HUD_REGION := Rect2(0.0, 0.0, 2548.0, 246.0)
-const TOP_HUD_LOW_HEALTH_REGION := Rect2(0.0, 366.0, 2548.0, 246.0)
 const WEAPON_ICON_REGIONS := {
 	&"dungeon_edge": Rect2(0.0, 0.0, 887.0, 887.0),
 	&"warden_crossbow": Rect2(887.0, 0.0, 887.0, 887.0),
 }
-const HUD_BACKGROUND_COLOR := Color("080508")
 const SKILL_SLOT_ACCENTS := {
 	&"dungeon_edge": Color("ff4c64"),
 	&"warden_crossbow": Color("72f0cb"),
@@ -27,15 +28,17 @@ var _points_label: Label
 var _floor_number_label: Label
 var _floor_name_label: Label
 var _room_number_label: Label
-var _floor_number_backdrop: ColorRect
-var _floor_name_backdrop: ColorRect
-var _room_number_backdrop: ColorRect
 var _zone_status_label: Label
-var _zone_status_backdrop: ColorRect
 var _weapon_label: Label
-var _weapon_name_backdrop: ColorRect
+var _weapon_swap_hint: Label
 var _weapon_icon: TextureRect
-var _weapon_icon_backdrop: ColorRect
+var _vitals_medallion: TextureRect
+var _health_frame: NinePatchRect
+var _weapon_pill: NinePatchRect
+var _zone_pill: NinePatchRect
+var _scrap_pill: NinePatchRect
+var _scrap_emblem: TextureRect
+var _pause_icon: TextureRect
 var _skill_bar: Control
 var _skill_bar_frame: Panel
 var _skill_slots: Array[ColorRect] = []
@@ -66,14 +69,10 @@ var _boss_accent_rule: ColorRect
 var _boss_ticks: Array[ColorRect] = []
 var _hud_root: Control
 var _pause_button: Button
-var _top_hud_art: TextureRect
-var _top_hud_atlas: AtlasTexture
 var _health_track: Polygon2D
 var _health_chip_segments: Array[ColorRect] = []
 var _health_segments: Array[ColorRect] = []
 var _health_segment_width := 0.0
-var _health_value_backdrop: ColorRect
-var _points_value_backdrop: ColorRect
 var _boss_track: ColorRect
 var _health_ratio := 1.0
 var _health_chip_ratio := 1.0
@@ -83,7 +82,6 @@ var _boss_health_ratio := 1.0
 var _boss_chip_ratio := 1.0
 var _zone_status_seconds_remaining := 0.0
 var _toast_panel: PanelContainer
-var _toast_label: Label
 var _toast_tween: Tween
 var _vignette_edges: Array[ColorRect] = []
 var _damage_flash_alpha := 0.0
@@ -104,106 +102,13 @@ func _ready() -> void:
 
 	_hud_root = Control.new()
 	_hud_root.position = Vector2.ZERO
-	_hud_root.size = Vector2(1280, 112)
+	_hud_root.size = Vector2(1280, 720)
 	_hud_root.name = "HudRoot"
 	_hud_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen.add_child(_hud_root)
-	_top_hud_art = _create_top_hud_art()
-	_top_hud_art.name = "TopHudArtwork"
-	_hud_root.add_child(_top_hud_art)
 
-	_floor_number_backdrop = _create_hud_backdrop("FloorNumberBackdrop")
-	_hud_root.add_child(_floor_number_backdrop)
-	_floor_name_backdrop = _create_hud_backdrop("FloorNameBackdrop")
-	_hud_root.add_child(_floor_name_backdrop)
-	_room_number_backdrop = _create_hud_backdrop("RoomNumberBackdrop")
-	_hud_root.add_child(_room_number_backdrop)
-	_weapon_name_backdrop = _create_hud_backdrop("WeaponNameBackdrop")
-	_hud_root.add_child(_weapon_name_backdrop)
-	_health_value_backdrop = _create_hud_backdrop("HealthValueBackdrop")
-	_hud_root.add_child(_health_value_backdrop)
-	_points_value_backdrop = _create_hud_backdrop("ScrapValueBackdrop")
-	_hud_root.add_child(_points_value_backdrop)
-
-	_floor_number_label = _create_hud_value("FloorNumber", "01", 20, Color("f2edf0"))
-	_hud_root.add_child(_floor_number_label)
-	_floor_name_label = _create_hud_value("FloorName", "UPPER\nDUNGEON", 14, Color("f2edf0"))
-	_floor_name_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_hud_root.add_child(_floor_name_label)
-	_room_number_label = _create_hud_value("RoomNumber", "01/02", 12, Color("d1c9cf"))
-	_room_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_hud_root.add_child(_room_number_label)
-
-	_zone_status_backdrop = ColorRect.new()
-	_zone_status_backdrop.name = "ZoneStatusBackdrop"
-	_zone_status_backdrop.color = HUD_BACKGROUND_COLOR
-	_zone_status_backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_zone_status_backdrop.visible = false
-	_hud_root.add_child(_zone_status_backdrop)
-	_zone_status_label = _create_hud_value("ZoneStatus", "", 13, Color("f1e9ed"))
-	_zone_status_label.visible = false
-	_hud_root.add_child(_zone_status_label)
-
-	_weapon_icon_backdrop = _create_hud_backdrop("WeaponIconBackdrop")
-	_hud_root.add_child(_weapon_icon_backdrop)
-
-	_pause_button = Button.new()
-	_pause_button.name = "PauseButton"
-	_pause_button.text = ""
-	_pause_button.tooltip_text = "Pause the run (ESC / P)"
-	var pause_normal := StyleBoxEmpty.new()
-	var pause_hover := StyleBoxFlat.new()
-	pause_hover.bg_color = Color(1.0, 0.32, 0.42, 0.14)
-	pause_hover.border_color = Color("ff5366")
-	pause_hover.set_border_width_all(1)
-	pause_hover.set_corner_radius_all(3)
-	var pause_pressed_style := StyleBoxFlat.new()
-	pause_pressed_style.bg_color = Color(1.0, 0.32, 0.42, 0.28)
-	pause_pressed_style.border_color = Color("ff7888")
-	pause_pressed_style.set_border_width_all(1)
-	pause_pressed_style.set_corner_radius_all(3)
-	_pause_button.add_theme_stylebox_override("normal", pause_normal)
-	_pause_button.add_theme_stylebox_override("hover", pause_hover)
-	_pause_button.add_theme_stylebox_override("pressed", pause_pressed_style)
-	_pause_button.add_theme_stylebox_override("focus", pause_normal)
-	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
-	_hud_root.add_child(_pause_button)
-
-	_health_track = Polygon2D.new()
-	_health_track.name = "HealthTrack"
-	_health_track.color = Color("260d13")
-	_hud_root.add_child(_health_track)
-	for segment_index in range(10):
-		var chip := ColorRect.new()
-		chip.name = "HealthChip%02d" % segment_index
-		chip.color = Color("ffddb3")
-		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_hud_root.add_child(chip)
-		_health_chip_segments.append(chip)
-
-		var segment := ColorRect.new()
-		segment.name = "HealthSegment%02d" % segment_index
-		segment.color = Color("ed3e53")
-		segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		_hud_root.add_child(segment)
-		_health_segments.append(segment)
-
-	_health_label = _create_hud_value("HealthValue", "100 / 100", 18, Color("eee9ec"))
-	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hud_root.add_child(_health_label)
-	_points_label = _create_hud_value("ScrapValue", "0", 28, Color("ffd28d"))
-	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_hud_root.add_child(_points_label)
-
-	_weapon_label = _create_hud_value("WeaponName", "DUNGEON EDGE", 12, Color("e8dfe4"))
-	_hud_root.add_child(_weapon_label)
-	_weapon_icon = TextureRect.new()
-	_weapon_icon.name = "WeaponIcon"
-	_weapon_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	_weapon_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_root.add_child(_weapon_icon)
-
+	_build_top_left_vitals_overlay()
+	_build_top_right_status_overlay()
 	_build_toast_banner()
 	_build_boss_health_panel()
 
@@ -219,6 +124,135 @@ func _ready() -> void:
 
 	get_viewport().size_changed.connect(_apply_responsive_layout)
 	_apply_responsive_layout()
+
+
+func _build_top_left_vitals_overlay() -> void:
+	_health_frame = _create_nine_patch("HealthFrame", HUD_HEALTH_FRAME, 20, 12, 20, 12)
+	_hud_root.add_child(_health_frame)
+
+	_health_track = Polygon2D.new()
+	_health_track.name = "HealthTrack"
+	_health_track.color = Color("220b12")
+	_hud_root.add_child(_health_track)
+
+	for segment_index in range(10):
+		var chip := ColorRect.new()
+		chip.name = "HealthChip%02d" % segment_index
+		chip.color = Color("ffddb3")
+		chip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hud_root.add_child(chip)
+		_health_chip_segments.append(chip)
+
+		var segment := ColorRect.new()
+		segment.name = "HealthSegment%02d" % segment_index
+		segment.color = Color("ed3e53")
+		segment.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_hud_root.add_child(segment)
+		_health_segments.append(segment)
+
+	_vitals_medallion = TextureRect.new()
+	_vitals_medallion.name = "VitalsMedallion"
+	_vitals_medallion.texture = HUD_VITALS_MEDALLION
+	_vitals_medallion.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_vitals_medallion.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_vitals_medallion.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_root.add_child(_vitals_medallion)
+
+	_health_label = _create_hud_value("HealthValue", "100 / 100", 15, Color("f3edf0"))
+	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_health_label, Color(0.0, 0.0, 0.0, 0.92), 1)
+	_hud_root.add_child(_health_label)
+
+	_weapon_pill = _create_nine_patch("WeaponPill", HUD_INFO_PILL, 18, 14, 18, 14)
+	_weapon_pill.modulate = Color(1.0, 1.0, 1.0, 0.92)
+	_hud_root.add_child(_weapon_pill)
+
+	_weapon_icon = TextureRect.new()
+	_weapon_icon.name = "WeaponIcon"
+	_weapon_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_weapon_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_weapon_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_weapon_pill.add_child(_weapon_icon)
+
+	_weapon_label = _create_hud_value("WeaponName", "DUNGEON EDGE", 12, Color("f1e4e8"))
+	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_weapon_label, Color(0.0, 0.0, 0.0, 0.88), 1)
+	_weapon_pill.add_child(_weapon_label)
+
+	_weapon_swap_hint = _create_hud_value("WeaponSwapHint", "[Q]", 11, Color("bfa88f"))
+	_weapon_swap_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_label_shadow(_weapon_swap_hint, Color(0.0, 0.0, 0.0, 0.85), 1)
+	_weapon_pill.add_child(_weapon_swap_hint)
+
+
+func _build_top_right_status_overlay() -> void:
+	_zone_pill = _create_nine_patch("ZonePill", HUD_INFO_PILL, 18, 14, 18, 14)
+	_zone_pill.modulate = Color(1.0, 1.0, 1.0, 0.92)
+	_hud_root.add_child(_zone_pill)
+
+	_floor_number_label = _create_hud_value("FloorNumber", "F01", 15, Color("ff5c6e"))
+	_floor_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_floor_number_label, Color(0.0, 0.0, 0.0, 0.9), 1)
+	_zone_pill.add_child(_floor_number_label)
+
+	_floor_name_label = _create_hud_value("FloorName", "UPPER DUNGEON", 12, Color("f2eaf0"))
+	_floor_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_floor_name_label, Color(0.0, 0.0, 0.0, 0.88), 1)
+	_zone_pill.add_child(_floor_name_label)
+
+	_room_number_label = _create_hud_value("RoomNumber", "01/02", 12, Color("d2c6cf"))
+	_room_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_label_shadow(_room_number_label, Color(0.0, 0.0, 0.0, 0.88), 1)
+	_zone_pill.add_child(_room_number_label)
+
+	_scrap_pill = _create_nine_patch("ScrapPill", HUD_INFO_PILL, 18, 14, 18, 14)
+	_scrap_pill.modulate = Color(1.0, 1.0, 1.0, 0.92)
+	_hud_root.add_child(_scrap_pill)
+
+	_scrap_emblem = TextureRect.new()
+	_scrap_emblem.name = "ScrapEmblem"
+	_scrap_emblem.texture = HUD_SCRAP_EMBLEM
+	_scrap_emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_scrap_emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_scrap_emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_scrap_pill.add_child(_scrap_emblem)
+
+	_points_label = _create_hud_value("ScrapValue", "0", 20, Color("ffd28d"))
+	_points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_label_shadow(_points_label, Color(0.0, 0.0, 0.0, 0.9), 1)
+	_scrap_pill.add_child(_points_label)
+
+	_pause_button = Button.new()
+	_pause_button.name = "PauseButton"
+	_pause_button.text = ""
+	_pause_button.tooltip_text = "Pause the run (ESC / P)"
+	_pause_button.focus_mode = Control.FOCUS_NONE
+	var pause_normal := StyleBoxEmpty.new()
+	var pause_hover := StyleBoxFlat.new()
+	pause_hover.bg_color = Color(1.0, 0.34, 0.44, 0.16)
+	pause_hover.border_color = Color("ff5c6e")
+	pause_hover.set_border_width_all(1)
+	pause_hover.set_corner_radius_all(6)
+	var pause_pressed_style := StyleBoxFlat.new()
+	pause_pressed_style.bg_color = Color(1.0, 0.34, 0.44, 0.30)
+	pause_pressed_style.border_color = Color("ff8090")
+	pause_pressed_style.set_border_width_all(1)
+	pause_pressed_style.set_corner_radius_all(6)
+	_pause_button.add_theme_stylebox_override("normal", pause_normal)
+	_pause_button.add_theme_stylebox_override("hover", pause_hover)
+	_pause_button.add_theme_stylebox_override("pressed", pause_pressed_style)
+	_pause_button.add_theme_stylebox_override("focus", pause_normal)
+	_pause_button.pressed.connect(func() -> void: pause_pressed.emit())
+	_hud_root.add_child(_pause_button)
+
+	_pause_icon = TextureRect.new()
+	_pause_icon.name = "PauseIcon"
+	_pause_icon.texture = HUD_PAUSE_BUTTON
+	_pause_icon.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_pause_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_pause_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_pause_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_pause_button.add_child(_pause_icon)
 
 
 func _build_screen_vignette() -> void:
@@ -238,83 +272,72 @@ func _build_toast_banner() -> void:
 	_toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_toast_panel.visible = false
 	_toast_panel.z_index = 8
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.035, 0.018, 0.028, 0.92)
-	style.border_color = Color("b63d52")
-	style.border_width_top = 1
-	style.border_width_bottom = 1
-	style.border_width_left = 3
-	style.border_width_right = 3
-	style.set_corner_radius_all(2)
-	style.content_margin_left = 18.0
-	style.content_margin_right = 18.0
-	style.content_margin_top = 6.0
-	style.content_margin_bottom = 6.0
-	style.shadow_color = Color(0.0, 0.0, 0.0, 0.65)
-	style.shadow_size = 8
+	var style := _make_pill_stylebox(Color(1.0, 0.92, 0.94, 0.95), 18.0, 6.0)
 	_toast_panel.add_theme_stylebox_override("panel", style)
 	_screen.add_child(_toast_panel)
-	_toast_label = _label("", Vector2.ZERO, Vector2(420, 26), 13, Color("fff0de"))
-	_toast_label.name = "ToastText"
-	_toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_toast_panel.add_child(_toast_label)
+
+	_zone_status_label = _label("", Vector2.ZERO, Vector2(400, 26), 13, Color("fff0de"))
+	_zone_status_label.name = "ZoneStatus"
+	_zone_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_zone_status_label.visible = false
+	_apply_label_shadow(_zone_status_label, Color(0.0, 0.0, 0.0, 0.9), 1)
+	_toast_panel.add_child(_zone_status_label)
 
 
 func _build_boss_health_panel() -> void:
 	_boss_panel = PanelContainer.new()
 	_boss_panel.name = "BossHealth"
-	_boss_panel.position = Vector2(390, 104)
-	_boss_panel.size = Vector2(500, 62)
+	_boss_panel.position = Vector2(430, 14)
+	_boss_panel.size = Vector2(420, 58)
 	_boss_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_boss_panel.visible = false
-	var boss_style := StyleBoxFlat.new()
-	boss_style.bg_color = Color(0.032, 0.014, 0.024, 0.96)
-	boss_style.border_color = Color("99384d")
-	boss_style.set_border_width_all(2)
-	boss_style.set_corner_radius_all(3)
-	boss_style.shadow_color = Color(0.0, 0.0, 0.0, 0.78)
-	boss_style.shadow_size = 12
+	var boss_style := _make_pill_stylebox(Color(1.0, 0.90, 0.92, 0.96), 0.0, 0.0)
 	_boss_panel.add_theme_stylebox_override("panel", boss_style)
 	_screen.add_child(_boss_panel)
+
 	var boss_content := Control.new()
 	boss_content.name = "Content"
 	boss_content.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	boss_content.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_content.clip_contents = true
 	_boss_panel.add_child(boss_content)
+
 	_boss_accent_rule = ColorRect.new()
 	_boss_accent_rule.color = Color("ff405a")
 	_boss_accent_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_content.add_child(_boss_accent_rule)
+
 	_boss_track = ColorRect.new()
-	_boss_track.position = Vector2(12, 34)
-	_boss_track.size = Vector2(476, 16)
+	_boss_track.position = Vector2(14, 32)
+	_boss_track.size = Vector2(392, 14)
 	_boss_track.color = Color("24121d")
 	_boss_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_content.add_child(_boss_track)
+
 	_boss_chip_fill = ColorRect.new()
 	_boss_chip_fill.position = _boss_track.position
 	_boss_chip_fill.size = _boss_track.size
 	_boss_chip_fill.color = Color("ffd39c")
 	_boss_chip_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_content.add_child(_boss_chip_fill)
+
 	_boss_fill = ColorRect.new()
 	_boss_fill.position = _boss_track.position
 	_boss_fill.size = _boss_track.size
 	_boss_fill.color = Color("e0385a")
 	_boss_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	boss_content.add_child(_boss_fill)
+
 	for tick_index in range(3):
 		var tick := ColorRect.new()
 		tick.color = Color(0.03, 0.015, 0.025, 0.65)
 		tick.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		boss_content.add_child(tick)
 		_boss_ticks.append(tick)
-	_boss_label = _label("", Vector2(12, 5), Vector2(476, 24), 14, Color("fbe3ec"))
+
+	_boss_label = _label("", Vector2(14, 6), Vector2(392, 22), 13, Color("fbe3ec"))
 	_boss_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_boss_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
-	_boss_label.add_theme_constant_override("shadow_offset_x", 1)
-	_boss_label.add_theme_constant_override("shadow_offset_y", 1)
+	_apply_label_shadow(_boss_label, Color(0.0, 0.0, 0.0, 0.9), 1)
 	boss_content.add_child(_boss_label)
 
 
@@ -377,18 +400,14 @@ func _build_skill_bar() -> void:
 		var key_label := _label(str(skill_index + 1), Vector2.ZERO, Vector2.ZERO, 11, Color("fff1d2"))
 		key_label.name = "KeyHint"
 		key_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		key_label.add_theme_color_override("font_shadow_color", Color("160f19"))
-		key_label.add_theme_constant_override("shadow_offset_x", 1)
-		key_label.add_theme_constant_override("shadow_offset_y", 1)
+		_apply_label_shadow(key_label, Color("160f19"), 1)
 		slot.add_child(key_label)
 		_skill_key_labels.append(key_label)
 
 		var cooldown_label := _label("", Vector2.ZERO, Vector2.ZERO, 16, Color("fff3db"))
 		cooldown_label.name = "CooldownLabel"
 		cooldown_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		cooldown_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.9))
-		cooldown_label.add_theme_constant_override("shadow_offset_x", 1)
-		cooldown_label.add_theme_constant_override("shadow_offset_y", 1)
+		_apply_label_shadow(cooldown_label, Color(0.0, 0.0, 0.0, 0.9), 1)
 		cooldown_label.visible = false
 		slot.add_child(cooldown_label)
 		_skill_cooldown_labels.append(cooldown_label)
@@ -396,9 +415,7 @@ func _build_skill_bar() -> void:
 		var name_label := _label("", Vector2.ZERO, Vector2.ZERO, 9, Color("d8c6ce"))
 		name_label.name = "SkillName"
 		name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		name_label.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.85))
-		name_label.add_theme_constant_override("shadow_offset_x", 1)
-		name_label.add_theme_constant_override("shadow_offset_y", 1)
+		_apply_label_shadow(name_label, Color(0.0, 0.0, 0.0, 0.85), 1)
 		_skill_bar.add_child(name_label)
 		_skill_name_labels.append(name_label)
 
@@ -427,17 +444,12 @@ func _build_skill_bar() -> void:
 func _update_skill_bar_theme() -> void:
 	if _skill_bar_frame == null:
 		return
-	var accent: Color = SKILL_SLOT_ACCENTS.get(_active_weapon_id, Color("ff4c64"))
-	var frame_style := StyleBoxFlat.new()
-	frame_style.bg_color = Color(0.032, 0.018, 0.030, 0.88)
-	frame_style.border_color = accent.darkened(0.35)
-	frame_style.border_width_top = 2
-	frame_style.border_width_bottom = 1
-	frame_style.border_width_left = 1
-	frame_style.border_width_right = 1
-	frame_style.set_corner_radius_all(4)
-	frame_style.shadow_color = Color(0.0, 0.0, 0.0, 0.72)
-	frame_style.shadow_size = 10
+	var tint := (
+		Color(0.86, 1.0, 0.96, 0.94)
+		if _active_weapon_id == &"warden_crossbow"
+		else Color(1.0, 0.93, 0.95, 0.94)
+	)
+	var frame_style := _make_pill_stylebox(tint, 0.0, 0.0)
 	_skill_bar_frame.add_theme_stylebox_override("panel", frame_style)
 
 
@@ -461,15 +473,18 @@ func set_health(current: int, maximum: int) -> void:
 	_update_health_segments()
 	var low_health := _health_ratio <= 0.25 and safe_current > 0
 	_low_health_active = low_health
-	if _top_hud_atlas != null:
-		_top_hud_atlas.region = TOP_HUD_LOW_HEALTH_REGION if low_health else TOP_HUD_REGION
-	_health_track.color = Color("4b1721") if low_health else Color("260d13")
+	_health_track.color = Color("4b1721") if low_health else Color("220b12")
 	for segment in _health_segments:
 		segment.color = Color("ff687b") if low_health else Color("ed3e53")
 	_health_label.add_theme_color_override(
 		"font_color",
-		Color("ff7588") if low_health else Color("eee9ec")
+		Color("ff7588") if low_health else Color("f3edf0")
 	)
+	if not low_health:
+		if _vitals_medallion != null:
+			_vitals_medallion.modulate = Color.WHITE
+		if _health_frame != null:
+			_health_frame.modulate = Color.WHITE
 
 
 func set_points(value: int) -> void:
@@ -499,18 +514,14 @@ func set_zone(title: String) -> void:
 		var floor_parts := parts[0].split(" / ")
 		var room_parts := parts[2].split(" / ")
 		if floor_parts.size() == 2 and room_parts.size() == 2:
-			_floor_number_label.text = floor_parts[0].trim_prefix("FLOOR ")
+			_floor_number_label.text = "F%s" % floor_parts[0].trim_prefix("FLOOR ")
 			_floor_name_label.text = parts[1].to_upper()
 			_room_number_label.text = "%s/%s" % [
 				room_parts[0].trim_prefix("ROOM "),
 				room_parts[1],
 			]
-			_zone_status_backdrop.visible = false
-			_zone_status_label.visible = false
+			_hide_combat_toast()
 			return
-	_zone_status_backdrop.visible = true
-	_zone_status_label.visible = true
-	_zone_status_label.text = title.to_upper()
 	_show_combat_toast(title.to_upper(), 2.4)
 
 
@@ -520,27 +531,37 @@ func show_zone_message(title: String) -> void:
 
 
 func _show_combat_toast(message: String, duration: float) -> void:
-	if _toast_panel == null or _toast_label == null:
+	if _toast_panel == null or _zone_status_label == null:
 		return
 	if _toast_tween != null and _toast_tween.is_running():
 		_toast_tween.kill()
-	_toast_label.text = message
+	_zone_status_label.text = message
+	_zone_status_label.visible = true
 	_toast_panel.visible = true
 	_toast_panel.modulate.a = 0.0
+	_zone_status_seconds_remaining = duration
 	_layout_toast_banner(get_viewport().get_visible_rect().size)
 	_toast_tween = create_tween()
-	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.16)
-	_toast_tween.tween_interval(maxf(0.4, duration - 0.4))
-	_toast_tween.tween_property(_toast_panel, "modulate:a", 0.0, 0.24)
-	_toast_tween.tween_callback(func() -> void: _toast_panel.visible = false)
+	_toast_tween.tween_property(_toast_panel, "modulate:a", 1.0, 0.14)
+
+
+func _hide_combat_toast() -> void:
+	if _toast_tween != null and _toast_tween.is_running():
+		_toast_tween.kill()
+	if _zone_status_label != null:
+		_zone_status_label.visible = false
+	if _toast_panel != null:
+		_toast_panel.visible = false
+		_toast_panel.modulate.a = 1.0
 
 
 func _process(delta: float) -> void:
 	if _zone_status_seconds_remaining > 0.0:
 		_zone_status_seconds_remaining = maxf(0.0, _zone_status_seconds_remaining - delta)
-		if _zone_status_seconds_remaining == 0.0:
-			_zone_status_backdrop.visible = false
-			_zone_status_label.visible = false
+		if _zone_status_seconds_remaining <= 0.0:
+			_hide_combat_toast()
+		elif _zone_status_seconds_remaining < 0.22 and _toast_panel != null:
+			_toast_panel.modulate.a = clampf(_zone_status_seconds_remaining / 0.22, 0.0, 1.0)
 
 	# Smoothly drain player & boss damage-chip bars
 	if _health_chip_ratio > _health_ratio:
@@ -565,7 +586,7 @@ func _process(delta: float) -> void:
 		_skill_cooldowns_by_weapon[_active_weapon_id] = active_cooldowns
 		_update_skill_cooldown_visuals()
 
-	# Fade damage/heal vignette flashes and low-health heartbeat edge pulse
+	# Fade damage/heal vignette flashes and low-health heartbeat edge & medallion pulse
 	if _damage_flash_alpha > 0.0:
 		_damage_flash_alpha = maxf(0.0, _damage_flash_alpha - delta * 1.45)
 	if _heal_flash_alpha > 0.0:
@@ -573,8 +594,13 @@ func _process(delta: float) -> void:
 	var vignette_color := Color(0.85, 0.10, 0.20, 0.0)
 	if _low_health_active:
 		_low_health_pulse_time += delta * 4.2
-		var pulse := 0.10 + (sin(_low_health_pulse_time) * 0.5 + 0.5) * 0.16
+		var wave := sin(_low_health_pulse_time) * 0.5 + 0.5
+		var pulse := 0.10 + wave * 0.16
 		vignette_color = Color(0.88, 0.08, 0.18, maxf(pulse, _damage_flash_alpha))
+		if _vitals_medallion != null:
+			_vitals_medallion.modulate = Color(1.0, 0.72 + wave * 0.28, 0.76 + wave * 0.24, 1.0)
+		if _health_frame != null:
+			_health_frame.modulate = Color(1.0, 0.80 + wave * 0.20, 0.84 + wave * 0.16, 1.0)
 	elif _damage_flash_alpha > 0.0:
 		vignette_color = Color(0.92, 0.12, 0.22, _damage_flash_alpha)
 	elif _heal_flash_alpha > 0.0:
@@ -595,8 +621,8 @@ func _trigger_skill_ready_flash(skill_index: int) -> void:
 func _update_points_font_size() -> void:
 	var scale_factor := get_viewport().get_visible_rect().size.x / 1280.0
 	var point_count_length := maxf(float(_points_label.text.length()), 2.0)
-	var font_size := minf(28.0, 74.0 / point_count_length) * scale_factor
-	_points_label.add_theme_font_size_override("font_size", maxi(14, roundi(font_size)))
+	var font_size := minf(22.0, 68.0 / point_count_length) * scale_factor
+	_points_label.add_theme_font_size_override("font_size", maxi(12, roundi(font_size)))
 
 
 func _update_health_segments() -> void:
@@ -621,6 +647,7 @@ func set_boss_health(boss_name: String, current: int, maximum: int) -> void:
 		_boss_panel.modulate.a = 0.0
 		var fade := create_tween()
 		fade.tween_property(_boss_panel, "modulate:a", 1.0, 0.28)
+		_layout_toast_banner(get_viewport().get_visible_rect().size)
 	_boss_label.text = "%s  /  %d%%" % [boss_name.to_upper(), roundi(float(current) / float(safe_maximum) * 100.0)]
 	var next_ratio := clampf(float(current) / float(safe_maximum), 0.0, 1.0)
 	if next_ratio > _boss_chip_ratio:
@@ -633,6 +660,7 @@ func set_boss_health(boss_name: String, current: int, maximum: int) -> void:
 func hide_boss_health() -> void:
 	if _boss_panel != null:
 		_boss_panel.visible = false
+		_layout_toast_banner(get_viewport().get_visible_rect().size)
 
 
 func is_boss_health_visible() -> bool:
@@ -693,16 +721,19 @@ func get_touch_controls() -> TouchControls:
 func _apply_responsive_layout() -> void:
 	if _screen == null:
 		return
-	var viewport_size := get_viewport().get_visible_rect().size
+	_apply_responsive_layout_for_size(get_viewport().get_visible_rect().size)
+
+
+func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
+	if _screen == null:
+		return
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var scale_factor := viewport_size.x / 1280.0
-	var top_height := viewport_size.x * TOP_HUD_REGION.size.y / TOP_HUD_REGION.size.x
+	var s := viewport_size.x / 1280.0
 	_hud_root.size = viewport_size
-	_top_hud_art.size = Vector2(viewport_size.x, top_height)
 
-	# Layout screen-edge vignette bars
-	var edge_thickness := maxf(10.0, 22.0 * scale_factor)
+	# Screen-edge vignette bars
+	var edge_thickness := maxf(10.0, 22.0 * s)
 	if _vignette_edges.size() == 4:
 		_vignette_edges[0].position = Vector2.ZERO
 		_vignette_edges[0].size = Vector2(viewport_size.x, edge_thickness)
@@ -713,64 +744,36 @@ func _apply_responsive_layout() -> void:
 		_vignette_edges[3].position = Vector2(viewport_size.x - edge_thickness, edge_thickness)
 		_vignette_edges[3].size = Vector2(edge_thickness, maxf(0.0, viewport_size.y - edge_thickness * 2.0))
 
-	_floor_number_backdrop.position = Vector2(76.0, 17.0) * scale_factor
-	_floor_number_backdrop.size = Vector2(28.0, 28.0) * scale_factor
-	_floor_number_label.position = Vector2(77.0, 17.0) * scale_factor
-	_floor_number_label.size = Vector2(26.0, 28.0) * scale_factor
-	_floor_number_label.add_theme_font_size_override("font_size", roundi(20.0 * scale_factor))
-	_floor_name_backdrop.position = Vector2(151.0, 8.0) * scale_factor
-	_floor_name_backdrop.size = Vector2(87.0, 46.0) * scale_factor
-	_floor_name_label.position = Vector2(153.0, 9.0) * scale_factor
-	_floor_name_label.size = Vector2(83.0, 44.0) * scale_factor
-	_floor_name_label.add_theme_font_size_override("font_size", maxi(10, roundi(14.0 * scale_factor)))
-	_room_number_backdrop.position = Vector2(386.0, 22.0) * scale_factor
-	_room_number_backdrop.size = Vector2(39.0, 23.0) * scale_factor
-	_room_number_label.position = Vector2(387.0, 22.0) * scale_factor
-	_room_number_label.size = Vector2(38.0, 23.0) * scale_factor
-	_room_number_label.add_theme_font_size_override("font_size", maxi(9, roundi(12.0 * scale_factor)))
-	_zone_status_backdrop.position = Vector2(25.0, 12.0) * scale_factor
-	_zone_status_backdrop.size = Vector2(411.0, 44.0) * scale_factor
-	_zone_status_label.position = Vector2(30.0, 13.0) * scale_factor
-	_zone_status_label.size = Vector2(401.0, 42.0) * scale_factor
-	_zone_status_label.add_theme_font_size_override("font_size", maxi(10, roundi(13.0 * scale_factor)))
-	_weapon_icon_backdrop.position = Vector2(27.0, 58.0) * scale_factor
-	_weapon_icon_backdrop.size = Vector2(33.0, 32.0) * scale_factor
-	_weapon_icon.position = Vector2(29.0, 60.0) * scale_factor
-	_weapon_icon.size = Vector2(29.0, 28.0) * scale_factor
-	_weapon_name_backdrop.position = Vector2(64.0, 58.0) * scale_factor
-	_weapon_name_backdrop.size = Vector2(360.0, 32.0) * scale_factor
-	_weapon_label.position = Vector2(136.0, 64.0) * scale_factor
-	_weapon_label.size = Vector2(270.0, 23.0) * scale_factor
-	_weapon_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	_weapon_label.add_theme_font_size_override("font_size", maxi(1, roundi(12.0 * scale_factor)))
-	_health_value_backdrop.position = Vector2(807.0, 20.0) * scale_factor
-	_health_value_backdrop.size = Vector2(105.0, 34.0) * scale_factor
-	_health_label.position = Vector2(808.0, 20.0) * scale_factor
-	_health_label.size = Vector2(103.0, 34.0) * scale_factor
-	_health_label.add_theme_font_size_override("font_size", maxi(12, roundi(18.0 * scale_factor)))
-	_points_value_backdrop.position = Vector2(1117.0, 53.0) * scale_factor
-	_points_value_backdrop.size = Vector2(47.0, 43.0) * scale_factor
-	_points_label.position = Vector2(1117.0, 53.0) * scale_factor
-	_points_label.size = Vector2(47.0, 43.0) * scale_factor
-	_update_points_font_size()
+	# Top-left floating character vitals & equipped weapon overlay (no top header bar)
+	_health_frame.position = Vector2(48.0, 26.0) * s
+	_health_frame.size = Vector2(246.0, 26.0) * s
 
-	var bar_scale := scale_factor
+	var pad_x := 14.0 * s
+	var pad_y := 5.0 * s
+	var track_left := _health_frame.position.x + pad_x
+	var track_right := _health_frame.position.x + _health_frame.size.x - pad_x
+	var track_top := _health_frame.position.y + pad_y
+	var track_bottom := _health_frame.position.y + _health_frame.size.y - pad_y
+	var track_mid_y := (track_top + track_bottom) * 0.5
+	var chamfer := 4.0 * s
 	_health_track.polygon = PackedVector2Array([
-		Vector2(510.0, 80.0) * bar_scale,
-		Vector2(519.0, 64.0) * bar_scale,
-		Vector2(917.0, 64.0) * bar_scale,
-		Vector2(927.0, 80.0) * bar_scale,
-		Vector2(917.0, 96.0) * bar_scale,
-		Vector2(519.0, 96.0) * bar_scale,
+		Vector2(track_left - chamfer, track_mid_y),
+		Vector2(track_left, track_top),
+		Vector2(track_right, track_top),
+		Vector2(track_right + chamfer, track_mid_y),
+		Vector2(track_right, track_bottom),
+		Vector2(track_left, track_bottom),
 	])
-	var segment_gap := 2.0 * bar_scale
-	_health_segment_width = (402.0 * bar_scale - segment_gap * 9.0) / 10.0
+	var segment_gap := 2.0 * s
+	var inner_width := maxf(20.0, track_right - track_left)
+	_health_segment_width = (inner_width - segment_gap * 9.0) / 10.0
+	var segment_height := maxf(4.0, track_bottom - track_top)
 	for index in range(_health_segments.size()):
 		var seg_pos := Vector2(
-			516.0 * bar_scale + float(index) * (_health_segment_width + segment_gap),
-			66.0 * bar_scale
+			track_left + float(index) * (_health_segment_width + segment_gap),
+			track_top
 		)
-		var seg_size := Vector2(_health_segment_width, 28.0 * bar_scale)
+		var seg_size := Vector2(_health_segment_width, segment_height)
 		_health_segments[index].position = seg_pos
 		_health_segments[index].size = seg_size
 		if index < _health_chip_segments.size():
@@ -778,16 +781,58 @@ func _apply_responsive_layout() -> void:
 			_health_chip_segments[index].size = seg_size
 	_update_health_segments()
 
-	_pause_button.position = Vector2(1194.0, 25.0) * scale_factor
-	_pause_button.size = Vector2(62.0, 70.0) * scale_factor
+	_vitals_medallion.position = Vector2(12.0, 12.0) * s
+	_vitals_medallion.size = Vector2(50.0, 50.0) * s
 
-	_boss_panel.position = Vector2((viewport_size.x - 520.0 * scale_factor) * 0.5, top_height + 10.0 * scale_factor)
-	_boss_panel.size = Vector2(520.0 * scale_factor, 62.0 * scale_factor)
-	var boss_pad := 12.0 * scale_factor
-	_boss_accent_rule.position = Vector2.ZERO
-	_boss_accent_rule.size = Vector2(_boss_panel.size.x, maxf(2.0, 3.0 * scale_factor))
-	_boss_track.position = Vector2(boss_pad, 34.0 * scale_factor)
-	_boss_track.size = Vector2(_boss_panel.size.x - boss_pad * 2.0, 16.0 * scale_factor)
+	_health_label.position = Vector2(66.0, 4.0) * s
+	_health_label.size = Vector2(190.0, 20.0) * s
+	_health_label.add_theme_font_size_override("font_size", maxi(11, roundi(14.0 * s)))
+
+	_weapon_pill.position = Vector2(20.0, 62.0) * s
+	_weapon_pill.size = Vector2(246.0, 34.0) * s
+	_weapon_icon.position = Vector2(12.0, 6.0) * s
+	_weapon_icon.size = Vector2(22.0, 22.0) * s
+	_weapon_label.position = Vector2(40.0, 5.0) * s
+	_weapon_label.size = Vector2(164.0, 24.0) * s
+	_weapon_label.add_theme_font_size_override("font_size", maxi(10, roundi(12.0 * s)))
+	_weapon_swap_hint.position = Vector2(206.0, 6.0) * s
+	_weapon_swap_hint.size = Vector2(28.0, 22.0) * s
+	_weapon_swap_hint.add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * s)))
+
+	# Top-right floating floor/room pill, scrap counter pill, and pause medallion
+	_pause_button.position = Vector2(viewport_size.x - 58.0 * s, 13.0 * s)
+	_pause_button.size = Vector2(44.0, 44.0) * s
+
+	_scrap_pill.position = Vector2(viewport_size.x - 178.0 * s, 14.0 * s)
+	_scrap_pill.size = Vector2(114.0, 42.0) * s
+	_scrap_emblem.position = Vector2(10.0, 8.0) * s
+	_scrap_emblem.size = Vector2(26.0, 26.0) * s
+	_points_label.position = Vector2(38.0, 4.0) * s
+	_points_label.size = Vector2(64.0, 34.0) * s
+	_update_points_font_size()
+
+	_zone_pill.position = Vector2(viewport_size.x - 420.0 * s, 14.0 * s)
+	_zone_pill.size = Vector2(236.0, 42.0) * s
+	_floor_number_label.position = Vector2(12.0, 8.0) * s
+	_floor_number_label.size = Vector2(40.0, 26.0) * s
+	_floor_number_label.add_theme_font_size_override("font_size", maxi(11, roundi(15.0 * s)))
+	_floor_name_label.position = Vector2(54.0, 8.0) * s
+	_floor_name_label.size = Vector2(126.0, 26.0) * s
+	_floor_name_label.add_theme_font_size_override("font_size", maxi(10, roundi(12.0 * s)))
+	_room_number_label.position = Vector2(180.0, 8.0) * s
+	_room_number_label.size = Vector2(44.0, 26.0) * s
+	_room_number_label.add_theme_font_size_override("font_size", maxi(10, roundi(12.0 * s)))
+
+	# Top-center floating boss health bar (anchored directly near top edge with no header gap)
+	var boss_width := 420.0 * s
+	var boss_height := 58.0 * s
+	_boss_panel.position = Vector2((viewport_size.x - boss_width) * 0.5, 14.0 * s)
+	_boss_panel.size = Vector2(boss_width, boss_height)
+	var boss_pad := 14.0 * s
+	_boss_accent_rule.position = Vector2(12.0 * s, 2.0 * s)
+	_boss_accent_rule.size = Vector2(boss_width - 24.0 * s, maxf(2.0, 2.5 * s))
+	_boss_track.position = Vector2(boss_pad, 32.0 * s)
+	_boss_track.size = Vector2(boss_width - boss_pad * 2.0, 14.0 * s)
 	_boss_chip_fill.position = _boss_track.position
 	_boss_chip_fill.size = Vector2(_boss_track.size.x * _boss_chip_ratio, _boss_track.size.y)
 	_boss_fill.position = _boss_track.position
@@ -795,28 +840,28 @@ func _apply_responsive_layout() -> void:
 	for tick_index in range(_boss_ticks.size()):
 		var frac := float(tick_index + 1) / float(_boss_ticks.size() + 1)
 		_boss_ticks[tick_index].position = Vector2(_boss_track.position.x + _boss_track.size.x * frac, _boss_track.position.y)
-		_boss_ticks[tick_index].size = Vector2(maxf(1.0, 2.0 * scale_factor), _boss_track.size.y)
-	_boss_label.position = Vector2(boss_pad, 6.0 * scale_factor)
-	_boss_label.size = Vector2(_boss_panel.size.x - boss_pad * 2.0, 24.0 * scale_factor)
-	_boss_label.add_theme_font_size_override("font_size", maxi(11, roundi(14.0 * scale_factor)))
+		_boss_ticks[tick_index].size = Vector2(maxf(1.0, 2.0 * s), _boss_track.size.y)
+	_boss_label.position = Vector2(boss_pad, 6.0 * s)
+	_boss_label.size = Vector2(boss_width - boss_pad * 2.0, 22.0 * s)
+	_boss_label.add_theme_font_size_override("font_size", maxi(10, roundi(13.0 * s)))
 
 	_layout_toast_banner(viewport_size)
 	_touch_controls.queue_redraw()
-	_layout_skill_bar(viewport_size, scale_factor)
+	_layout_skill_bar(viewport_size, s)
 	_layout_floor_transition(viewport_size)
 
 
 func _layout_toast_banner(viewport_size: Vector2) -> void:
 	if _toast_panel == null:
 		return
-	var scale_factor := viewport_size.x / 1280.0
-	var top_height := viewport_size.x * TOP_HUD_REGION.size.y / TOP_HUD_REGION.size.x
-	var toast_width := clampf(440.0 * scale_factor, 280.0, viewport_size.x - 80.0)
-	var toast_height := 38.0 * scale_factor
-	var boss_offset := 74.0 * scale_factor if (_boss_panel != null and _boss_panel.visible) else 0.0
-	_toast_panel.position = Vector2((viewport_size.x - toast_width) * 0.5, top_height + 10.0 * scale_factor + boss_offset)
+	var s := viewport_size.x / 1280.0
+	var toast_width := clampf(400.0 * s, 260.0, viewport_size.x - 80.0)
+	var toast_height := 36.0 * s
+	var boss_offset := 68.0 * s if (_boss_panel != null and _boss_panel.visible) else 0.0
+	_toast_panel.position = Vector2((viewport_size.x - toast_width) * 0.5, 16.0 * s + boss_offset)
 	_toast_panel.size = Vector2(toast_width, toast_height)
-	_toast_label.add_theme_font_size_override("font_size", maxi(10, roundi(13.0 * scale_factor)))
+	if _zone_status_label != null:
+		_zone_status_label.add_theme_font_size_override("font_size", maxi(10, roundi(13.0 * s)))
 
 
 func _update_skill_slots() -> void:
@@ -880,10 +925,10 @@ func _layout_skill_bar(viewport_size: Vector2, scale_factor: float) -> void:
 		return
 	var slot_size := 62.0 * scale_factor
 	var gap := 12.0 * scale_factor
-	var pad_x := 14.0 * scale_factor
-	var pad_top := 10.0 * scale_factor
+	var pad_x := 16.0 * scale_factor
+	var pad_top := 12.0 * scale_factor
 	var name_height := 16.0 * scale_factor
-	var pad_bottom := 8.0 * scale_factor
+	var pad_bottom := 10.0 * scale_factor
 	var inner_width := slot_size * 3.0 + gap * 2.0
 	var total_width := inner_width + pad_x * 2.0
 	var total_height := pad_top + slot_size + name_height + pad_bottom
@@ -930,25 +975,44 @@ func _layout_floor_transition(viewport_size: Vector2) -> void:
 		_floor_transition.apply_layout(viewport_size)
 
 
-func _create_top_hud_art() -> TextureRect:
-	var artwork := TextureRect.new()
-	_top_hud_atlas = AtlasTexture.new()
-	_top_hud_atlas.atlas = TOP_HUD_ART
-	_top_hud_atlas.region = TOP_HUD_REGION
-	artwork.texture = _top_hud_atlas
-	artwork.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	artwork.stretch_mode = TextureRect.STRETCH_SCALE
-	artwork.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
-	artwork.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return artwork
+func _create_nine_patch(
+	node_name: String,
+	texture: Texture2D,
+	margin_left: int,
+	margin_top: int,
+	margin_right: int,
+	margin_bottom: int
+) -> NinePatchRect:
+	var patch := NinePatchRect.new()
+	patch.name = node_name
+	patch.texture = texture
+	patch.patch_margin_left = margin_left
+	patch.patch_margin_top = margin_top
+	patch.patch_margin_right = margin_right
+	patch.patch_margin_bottom = margin_bottom
+	patch.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return patch
 
 
-func _create_hud_backdrop(node_name: String) -> ColorRect:
-	var backdrop := ColorRect.new()
-	backdrop.name = node_name
-	backdrop.color = HUD_BACKGROUND_COLOR
-	backdrop.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	return backdrop
+func _make_pill_stylebox(modulate_color: Color, pad_x: float, pad_y: float) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = HUD_INFO_PILL
+	style.texture_margin_left = 18.0
+	style.texture_margin_top = 14.0
+	style.texture_margin_right = 18.0
+	style.texture_margin_bottom = 14.0
+	style.content_margin_left = pad_x
+	style.content_margin_right = pad_x
+	style.content_margin_top = pad_y
+	style.content_margin_bottom = pad_y
+	style.modulate_color = modulate_color
+	return style
+
+
+func _apply_label_shadow(label: Label, shadow_color: Color, offset: int) -> void:
+	label.add_theme_color_override("font_shadow_color", shadow_color)
+	label.add_theme_constant_override("shadow_offset_x", offset)
+	label.add_theme_constant_override("shadow_offset_y", offset)
 
 
 func _create_hud_value(

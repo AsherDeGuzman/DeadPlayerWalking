@@ -1,8 +1,15 @@
 extends Control
 
-const MENU_BACKGROUND_PATH := "res://ASSETS/UI ASSETS/Asset 47 — Main menu background.png"
+const MENU_BACKGROUND_PATH := "res://ASSETS/UI ASSETS/Menus/Menu Backdrop — Title Sanctuary.png"
+const WORKSHOP_BACKGROUND_PATH := "res://ASSETS/UI ASSETS/Menus/Menu Backdrop — Forge Workshop.png"
 const DEFEAT_BACKGROUND_PATH := "res://ASSETS/UI ASSETS/Asset 48 — Death Screen Background.png"
 const VICTORY_BACKGROUND_PATH := "res://ASSETS/UI ASSETS/Asset 49 — Victory Screen Background.png"
+const PANEL_FRAME_TEX := preload("res://ASSETS/UI ASSETS/Menus/Menu Panel Frame 9Slice.png")
+const BTN_PRIMARY_TEX := preload("res://ASSETS/UI ASSETS/Menus/Menu Button Primary 9Slice.png")
+const BTN_SECONDARY_TEX := preload("res://ASSETS/UI ASSETS/Menus/Menu Button Secondary 9Slice.png")
+const BTN_HOVER_TEX := preload("res://ASSETS/UI ASSETS/Menus/Menu Button Hover 9Slice.png")
+const DIVIDER_TEX := preload("res://ASSETS/UI ASSETS/Menus/Menu Ornamental Divider.png")
+const TITLE_SIGIL_TEX := preload("res://ASSETS/UI ASSETS/Menus/Menu Title Sigil.png")
 const UPGRADE_ICON_ATLAS := preload("res://ASSETS/UI ASSETS/Asset 46 — Upgrade screen icons.png")
 const UPGRADE_ICON_REGIONS := {
 	"health": Rect2(0.0, 0.0, 512.0, 512.0),
@@ -162,127 +169,120 @@ func show_title_screen() -> void:
 	_profile_button.tooltip_text = "Switch player (%s)" % _run_manager.active_profile_name
 	_is_between_runs = false
 	_audio_manager.set_music_theme("menu")
-	_create_screen_layer(MENU_BACKGROUND_PATH)
+	_create_screen_layer(MENU_BACKGROUND_PATH, 0.14)
 
 	_add_title_frame()
-	_add_color_rect(_screen_root, "HeaderRule", Vector2(82, 77), Vector2(58, 3), Color("ff405a"))
+	_add_title_emblem()
+	_add_color_rect(_screen_root, "HeaderRule", Vector2(72, 74), Vector2(54, 3), Color("ff405a"))
 	_add_label(
 		_screen_root,
-		"S U R V I V O R   R E C O R D   /   D E S C E N T   0 1",
-		Vector2(82, 49),
-		Vector2(760, 30),
-		15,
-		Color("ff5366")
+		"S U R V I V O R   R E C O R D   /   T E N   F L O O R S   B E L O W",
+		Vector2(72, 46),
+		Vector2(620, 26),
+		13,
+		Color("ff5d70")
 	)
-	_add_title_emblem()
 	var title_line_one := _add_label(
 		_screen_root,
 		"DEAD PLAYER",
-		Vector2(80, 104),
-		Vector2(1030, 112),
-		91,
+		Vector2(68, 92),
+		Vector2(660, 92),
+		78,
 		Color("f0e9df")
 	)
 	title_line_one.name = "TitleLineOne"
+	title_line_one.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
+	title_line_one.add_theme_constant_override("shadow_offset_x", 3)
+	title_line_one.add_theme_constant_override("shadow_offset_y", 4)
+
 	var title_line_two := _add_label(
 		_screen_root,
 		"WALKING",
-		Vector2(80, 202),
-		Vector2(780, 104),
-		91,
+		Vector2(68, 174),
+		Vector2(600, 90),
+		78,
 		Color("ff405a")
 	)
 	title_line_two.name = "TitleLineTwo"
+	title_line_two.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.92))
+	title_line_two.add_theme_constant_override("shadow_offset_x", 3)
+	title_line_two.add_theme_constant_override("shadow_offset_y", 4)
+
+	_add_ornamental_divider(_screen_root, "TitleDivider", Vector2(68, 266), Vector2(440, 26))
 	_add_label(
 		_screen_root,
 		"THE PLAYER IMPROVES.\nTHEIR PAST REMAINS.",
-		Vector2(84, 310),
-		Vector2(600, 68),
-		22,
-		Color("c5a18e")
+		Vector2(72, 298),
+		Vector2(480, 58),
+		19,
+		Color("d2b29f")
 	)
 
 	var snapshot: Dictionary = _run_manager.get_progress_snapshot()
-	var card_width := 360.0
-	var card_gap := 18.0
-	var card_y := 390.0
+	var card_width := 152.0
+	var card_gap := 14.0
+	var card_y := 372.0
 	_add_progress_card(
 		"Runs",
 		"%02d" % int(snapshot["attempts"]),
-		Vector2(82.0, card_y),
+		Vector2(72.0, card_y),
 		Vector2(card_width, 76.0)
 	)
 	_add_progress_card(
 		"Scrap",
 		str(int(snapshot["points"])),
-		Vector2(82.0 + card_width + card_gap, card_y),
+		Vector2(72.0 + card_width + card_gap, card_y),
 		Vector2(card_width, 76.0)
 	)
 	_add_progress_card(
 		"Echoes",
 		str(int(snapshot["echo_count"])),
-		Vector2(82.0 + (card_width + card_gap) * 2.0, card_y),
+		Vector2(72.0 + (card_width + card_gap) * 2.0, card_y),
 		Vector2(card_width, 76.0)
 	)
 
 	var menu_buttons := [
-		{"number": "01", "text": "ENTER THE DUNGEON", "color": Color("751d2d"), "action": _begin_run},
-		{"number": "02", "text": "PERMANENT UPGRADES", "color": Color("100d11"), "action": _show_workshop.bind(false, 0, false)},
-		{"number": "03", "text": "SETTINGS", "color": Color("100d11"), "action": _show_settings.bind(false)},
-		{"number": "04", "text": "EXIT GAME", "color": Color("100d11"), "action": _exit_game},
+		{"number": "01", "text": "ENTER THE DUNGEON", "primary": true, "action": _begin_run},
+		{"number": "02", "text": "PERMANENT UPGRADES", "primary": false, "action": _show_workshop.bind(false, 0, false)},
+		{"number": "03", "text": "SETTINGS", "primary": false, "action": _show_settings.bind(false)},
+		{"number": "04", "text": "EXIT GAME", "primary": false, "action": _exit_game},
 	]
 	for index in menu_buttons.size():
 		var menu_button: Dictionary = menu_buttons[index]
+		var is_primary := bool(menu_button["primary"])
 		var button := _add_button(
 			_screen_root,
 			str(menu_button["text"]),
-			Vector2(82.0, 484.0 + float(index) * 56.0),
-			Vector2(1116.0, 48.0),
-			menu_button["color"],
-			menu_button["action"]
+			Vector2(72.0, 466.0 + float(index) * 58.0),
+			Vector2(484.0, 50.0),
+			Color.WHITE,
+			menu_button["action"],
+			is_primary
 		)
-		button.add_theme_font_size_override("font_size", 21)
-		button.add_theme_color_override("font_color", Color("f4eee8"))
-		button.add_theme_color_override("font_hover_color", Color("ff6374"))
+		button.add_theme_font_size_override("font_size", 18)
+		button.add_theme_color_override("font_color", Color("faf2eb") if is_primary else Color("efe5df"))
+		button.add_theme_color_override("font_hover_color", Color("fff4e8"))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		var normal_style := _button_style(Color(menu_button["color"]), Color("35282f"), 0)
-		normal_style.content_margin_left = 92
-		button.add_theme_stylebox_override("normal", normal_style)
-		button.add_theme_stylebox_override(
-			"hover",
-			_button_style_with_left_margin(Color("21141a"), Color("ff5366"), 92)
-		)
-		button.add_theme_stylebox_override(
-			"pressed",
-			_button_style_with_left_margin(Color("32151d"), Color("cf4051"), 92)
-		)
-		button.add_theme_stylebox_override(
-			"focus",
-			_button_style_with_left_margin(Color.TRANSPARENT, Color("ff5366"), 92)
-		)
+		button.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX if is_primary else BTN_SECONDARY_TEX, 76.0))
+		button.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 76.0))
+		button.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_HOVER_TEX, 76.0, Color(0.88, 0.80, 0.82, 1.0)))
+		button.add_theme_stylebox_override("focus", _make_gothic_button_style(BTN_HOVER_TEX, 76.0))
 		var number_label := _add_label(
 			button,
 			str(menu_button["number"]),
-			Vector2(20.0, 0.0),
-			Vector2(46.0, button.size.y),
-			14,
-			Color("ff6574")
+			Vector2(30.0, 0.0),
+			Vector2(36.0, button.size.y),
+			13,
+			Color("ffd296") if is_primary else Color("ff6574")
 		)
 		number_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		_add_color_rect(
-			button,
-			"Accent",
-			Vector2.ZERO,
-			Vector2(4.0, button.size.y),
-			Color("ff405a")
-		)
 		var chevron := _add_label(
 			button,
 			"›",
-			Vector2(button.size.x - 42.0, 0.0),
-			Vector2(26.0, button.size.y),
+			Vector2(button.size.x - 46.0, 0.0),
+			Vector2(24.0, button.size.y),
 			24,
-			Color("ff6574") if index == 0 else Color("7c5b66"),
+			Color("ffd296") if is_primary else Color("a87e8c"),
 			HORIZONTAL_ALIGNMENT_CENTER
 		)
 		chevron.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -417,68 +417,58 @@ func _on_run_finished(completed: bool, reward: int, total_points: int, recorded_
 func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = false) -> void:
 	_clear_screen()
 	_is_between_runs = between_runs
-	var background_path := MENU_BACKGROUND_PATH
+	var background_path := WORKSHOP_BACKGROUND_PATH
 	if between_runs:
 		background_path = VICTORY_BACKGROUND_PATH if _last_outcome_text == "LEVEL COMPLETE" else DEFEAT_BACKGROUND_PATH
-	_create_screen_layer(background_path)
+	_create_screen_layer(background_path, 0.34)
 
-	var workshop_panel := _make_panel(_screen_root, Vector2(68, 34), Vector2(1144, 650))
+	var workshop_panel := _make_panel(_screen_root, Vector2(56, 30), Vector2(1168, 660))
 	var workshop_content := _panel_content(workshop_panel)
-	_add_color_rect(workshop_content, "TopAccent", Vector2.ZERO, Vector2(1128, 3), Color("ff405a") if (not between_runs or _last_outcome_text != "LEVEL COMPLETE") else Color("58c499"))
 	if between_runs:
 		var is_victory := _last_outcome_text == "LEVEL COMPLETE"
 		var accent_color := Color("58c499") if is_victory else Color("ff4c64")
-		_add_label(workshop_content, "RUN SUMMARY  /  ATTEMPT %02d" % int(_run_manager.get_progress_snapshot()["attempts"]), Vector2(34, 38), Vector2(390, 26), 13, Color("e3b57f"))
+		_add_label(workshop_content, "RUN SUMMARY  /  ATTEMPT %02d" % int(_run_manager.get_progress_snapshot()["attempts"]), Vector2(34, 34), Vector2(396, 26), 13, Color("e3b57f"))
 		var outcome_title := "FACILITY CLEARED" if is_victory else "SURVIVOR LOST"
 		var outcome_detail := "OBJECTIVE REACHED  /  +%d SCRAP" % reward if is_victory else "HEALTH DEPLETED  /  +%d SCRAP" % reward
-		var outcome_color := Color("b9e2c6") if is_victory else Color("eeaaa1")
-		_add_label(workshop_content, outcome_title, Vector2(32, 74), Vector2(396, 60), 36, outcome_color)
-		_add_color_rect(workshop_content, "OutcomeRule", Vector2(34, 140), Vector2(72, 3), accent_color)
-		_add_label(workshop_content, outcome_detail, Vector2(34, 158), Vector2(390, 32), 14, Color("f0d39a"))
+		var outcome_color := Color("b9e2c6") if is_victory else Color("f2b0a6")
+		_add_label(workshop_content, outcome_title, Vector2(32, 68), Vector2(404, 58), 36, outcome_color)
+		_add_ornamental_divider(workshop_content, "OutcomeDivider", Vector2(32, 130), Vector2(376, 24))
+		_add_label(workshop_content, outcome_detail, Vector2(34, 162), Vector2(396, 30), 14, Color("ffd494"))
 
-		var summary_box := PanelContainer.new()
-		summary_box.position = Vector2(34, 206)
-		summary_box.size = Vector2(382, 134)
-		var summary_style := StyleBoxFlat.new()
-		summary_style.bg_color = Color(0.055, 0.032, 0.048, 0.95)
-		summary_style.border_color = accent_color.darkened(0.45)
-		summary_style.set_border_width_all(1)
-		summary_style.set_corner_radius_all(3)
-		summary_box.add_theme_stylebox_override("panel", summary_style)
-		workshop_content.add_child(summary_box)
+		var summary_box := _make_panel(workshop_content, Vector2(32, 206), Vector2(394, 142))
 		var summary_content := _panel_content(summary_box)
 		_add_label(
 			summary_content,
 			"ECHO STATUS",
-			Vector2(16, 12),
-			Vector2(348, 20),
+			Vector2(18, 12),
+			Vector2(342, 20),
 			11,
-			Color("a89098")
+			Color("b098a0")
 		)
 		_add_label(
 			summary_content,
 			"PREVIOUS SELF RECORDED" if recorded_echo else "NO NEW ECHO RECORDED",
-			Vector2(16, 32),
-			Vector2(348, 26),
+			Vector2(18, 34),
+			Vector2(342, 26),
 			14,
 			Color("ff788a") if recorded_echo else Color("9cd8b8")
 		)
-		_add_color_rect(summary_content, "SummarySep", Vector2(16, 66), Vector2(348, 1), Color("36222c"))
+		_add_color_rect(summary_content, "SummarySep", Vector2(18, 68), Vector2(342, 1), Color("462936"))
 		_add_label(
 			summary_content,
 			"%s   ·   %d TOTAL SCRAP" % ["PREVIOUS SELF RECORDED" if recorded_echo else "NO NEW ECHO", int(_run_manager.points)],
-			Vector2(16, 78),
-			Vector2(348, 36),
+			Vector2(18, 80),
+			Vector2(342, 36),
 			12,
-			Color("d8c0c8")
+			Color("dfd0d6")
 		)
 	else:
-		_add_label(workshop_content, "BETWEEN RUNS  /  WORKSHOP", Vector2(34, 62), Vector2(390, 28), 13, Color("e3b57f"))
-		_add_label(workshop_content, "PERMANENT\nUPGRADES", Vector2(32, 102), Vector2(390, 140), 52, Color("f0efe2"))
-		_add_color_rect(workshop_content, "WorkshopRule", Vector2(34, 250), Vector2(72, 3), Color("ff405a"))
-		_add_label(workshop_content, "Spend scrap now. Every purchase permanently strengthens all future descents.", Vector2(34, 272), Vector2(378, 72), 16, Color("c5a18e"))
+		_add_label(workshop_content, "BETWEEN RUNS  /  FORGE ALTAR", Vector2(34, 56), Vector2(396, 26), 13, Color("e3b57f"))
+		_add_label(workshop_content, "PERMANENT\nUPGRADES", Vector2(32, 94), Vector2(398, 138), 50, Color("f6efe4"))
+		_add_ornamental_divider(workshop_content, "WorkshopDivider", Vector2(32, 240), Vector2(376, 26))
+		_add_label(workshop_content, "Spend scrap now. Every forge blessing permanently strengthens all future descents.", Vector2(34, 276), Vector2(382, 74), 15, Color("cfb09e"))
 
-	var card := _make_panel(workshop_content, Vector2(456, 26), Vector2(656, 586))
+	var card := _make_panel(workshop_content, Vector2(464, 24), Vector2(666, 594))
 	card.name = "UpgradeCard"
 	var card_content := _panel_content(card)
 
@@ -578,32 +568,31 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 			card_content,
 			"MAXED" if maxed else "%d  /  BUY" % price,
 			Vector2(458, row_y + 12),
-			Vector2(160, 48),
+			Vector2(164, 48),
 			Color("31544b"),
-			_buy_upgrade.bind(upgrade_id)
+			_buy_upgrade.bind(upgrade_id),
+			can_afford
 		)
 		purchase.disabled = maxed or points < price
 		if maxed:
 			purchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
 			purchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
 		elif can_afford:
-			purchase.add_theme_stylebox_override("normal", _button_style(Color("19372e"), Color("4aa083"), 2))
-			purchase.add_theme_stylebox_override("hover", _button_style(Color("234d40"), Color("74d8b4"), 2))
-			purchase.add_theme_stylebox_override("pressed", _button_style(Color("142c24"), Color("4aa083"), 2))
+			purchase.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.75, 1.0, 0.88, 1.0)))
+			purchase.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.84, 1.0, 0.92, 1.0)))
+			purchase.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.65, 0.90, 0.80, 1.0)))
 		row_y += row_step
 
 	if between_runs:
 		var echoes := int(snapshot["echo_count"])
 		var echo_label := "HISTORY  /  %d ECHO RECORD" % echoes if echoes == 1 else "HISTORY  /  %d ECHO RECORDS" % echoes
-		_add_label(card_content, echo_label, Vector2(24, 544), Vector2(560, 24), 11, Color("b18c9a"))
-		var next_run_btn := _add_button(workshop_content, "START THE NEXT RUN", Vector2(34, 446), Vector2(382, 58), Color("315b4d"), _start_run)
+		_add_label(card_content, echo_label, Vector2(24, 548), Vector2(560, 24), 11, Color("b18c9a"))
+		var next_run_btn := _add_button(workshop_content, "START THE NEXT RUN", Vector2(32, 450), Vector2(394, 56), Color.WHITE, _start_run, true)
 		next_run_btn.add_theme_font_size_override("font_size", 15)
-		next_run_btn.add_theme_stylebox_override("normal", _button_style(Color("681927"), Color("f04d65"), 2))
-		next_run_btn.add_theme_stylebox_override("hover", _button_style(Color("842233"), Color("ff7a8c"), 2))
-		_add_button(workshop_content, "RETURN TO MAIN MENU", Vector2(34, 518), Vector2(382, 48), Color("181116"), show_title_screen)
+		_add_button(workshop_content, "RETURN TO MAIN MENU", Vector2(32, 520), Vector2(394, 50), Color.WHITE, show_title_screen, false)
 	else:
-		_add_label(card_content, "CHARACTER COSTS 20 / 25 / 20  ·  WEAPONS 30 SCRAP PER LEVEL", Vector2(24, 544), Vector2(600, 24), 10, Color("a89a9e"))
-		var back_btn := _add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(34, 478), Vector2(382, 56), Color("293c3d"), show_title_screen)
+		_add_label(card_content, "CHARACTER COSTS 20 / 25 / 20  ·  WEAPONS 30 SCRAP PER LEVEL", Vector2(24, 548), Vector2(600, 24), 10, Color("a89a9e"))
+		var back_btn := _add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(32, 480), Vector2(394, 54), Color.WHITE, show_title_screen, false)
 		back_btn.add_theme_font_size_override("font_size", 14)
 
 
@@ -623,15 +612,15 @@ func _show_settings(paused: bool) -> void:
 		_show_pause_settings()
 		return
 	_clear_screen()
-	_create_screen_layer(MENU_BACKGROUND_PATH)
-	var panel := _make_panel(_screen_root, Vector2(360, 112), Vector2(560, 496))
+	_create_screen_layer(WORKSHOP_BACKGROUND_PATH, 0.36)
+	var panel := _make_panel(_screen_root, Vector2(352, 98), Vector2(576, 524))
 	var content := _panel_content(panel)
-	_add_color_rect(content, "SettingsAccent", Vector2.ZERO, Vector2(544, 3), Color("ff405a"))
-	_add_label(content, "AUDIO  /  PREFERENCES", Vector2(48, 22), Vector2(448, 22), 12, Color("ff5366"), HORIZONTAL_ALIGNMENT_CENTER)
-	_add_label(content, "SETTINGS", Vector2(45, 44), Vector2(454, 56), 42, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
-	_add_label(content, "Adjust ambience and combat sound levels for this device.", Vector2(48, 104), Vector2(448, 34), 14, Color("c5a18e"), HORIZONTAL_ALIGNMENT_CENTER)
-	_build_audio_settings(content, 164.0)
-	_add_button(content, "SAVE AND RETURN", Vector2(48, 396), Vector2(448, 56), Color("315b4d"), _leave_settings)
+	_add_label(content, "AUDIO  /  PREFERENCES", Vector2(48, 26), Vector2(464, 22), 12, Color("ff5b6e"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_label(content, "SETTINGS", Vector2(48, 48), Vector2(464, 50), 40, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_ornamental_divider(content, "SettingsDivider", Vector2(96, 100), Vector2(368, 24))
+	_add_label(content, "Adjust ambience and combat sound levels for this device.", Vector2(48, 128), Vector2(464, 30), 13, Color("cfaea0"), HORIZONTAL_ALIGNMENT_CENTER)
+	_build_audio_settings(content, 178.0)
+	_add_button(content, "SAVE AND RETURN", Vector2(56, 418), Vector2(448, 56), Color.WHITE, _leave_settings, true)
 
 
 func _build_audio_settings(parent: Control, top: float) -> void:
@@ -702,43 +691,36 @@ func _create_volume_slider(
 func _add_title_frame() -> void:
 	var frame := PanelContainer.new()
 	frame.name = "TitleFrame"
-	frame.position = Vector2(8.0, 8.0)
-	frame.size = Vector2(1264.0, 704.0)
+	frame.position = Vector2(10.0, 10.0)
+	frame.size = Vector2(1260.0, 700.0)
 	frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var frame_style := StyleBoxFlat.new()
 	frame_style.bg_color = Color(0.0, 0.0, 0.0, 0.0)
-	frame_style.border_color = Color("31537a")
-	frame_style.set_border_width_all(2)
+	frame_style.border_color = Color(0.48, 0.22, 0.30, 0.65)
+	frame_style.set_border_width_all(1)
 	frame.add_theme_stylebox_override("panel", frame_style)
 	_screen_root.add_child(frame)
-	_add_color_rect(_screen_root, "FrameAccentTopLeft", Vector2(8, 8), Vector2(96, 4), Color("ff405a"))
-	_add_color_rect(_screen_root, "FrameAccentTopLeftVertical", Vector2(8, 8), Vector2(4, 96), Color("ff405a"))
-	_add_color_rect(_screen_root, "FrameAccentBottomRight", Vector2(1176, 708), Vector2(96, 4), Color("ff405a"))
-	_add_color_rect(_screen_root, "FrameAccentBottomRightVertical", Vector2(1268, 616), Vector2(4, 96), Color("ff405a"))
+	_add_color_rect(_screen_root, "FrameAccentTopLeft", Vector2(10, 10), Vector2(92, 3), Color("ff405a"))
+	_add_color_rect(_screen_root, "FrameAccentTopLeftVertical", Vector2(10, 10), Vector2(3, 92), Color("ff405a"))
+	_add_color_rect(_screen_root, "FrameAccentBottomRight", Vector2(1178, 707), Vector2(92, 3), Color("ff405a"))
+	_add_color_rect(_screen_root, "FrameAccentBottomRightVertical", Vector2(1267, 618), Vector2(3, 92), Color("ff405a"))
 
 
 func _add_title_emblem() -> void:
 	var emblem := PanelContainer.new()
 	emblem.name = "TitleEmblem"
-	emblem.position = Vector2(1130.0, 48.0)
-	emblem.size = Vector2(62.0, 62.0)
-	var emblem_style := StyleBoxFlat.new()
-	emblem_style.bg_color = Color("35121d")
-	emblem_style.border_color = Color("ff5366")
-	emblem_style.set_border_width_all(2)
-	emblem.add_theme_stylebox_override("panel", emblem_style)
+	emblem.position = Vector2(1144.0, 32.0)
+	emblem.size = Vector2(82.0, 82.0)
+	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	emblem.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	_screen_root.add_child(emblem)
-	var content := _panel_content(emblem)
-	var symbol := _add_label(
-		content,
-		"◇",
-		Vector2.ZERO,
-		emblem.size,
-		37,
-		Color("ff5366"),
-		HORIZONTAL_ALIGNMENT_CENTER
-	)
-	symbol.name = "TitleEmblemSymbol"
+	var sigil := TextureRect.new()
+	sigil.name = "TitleEmblemSigil"
+	sigil.texture = TITLE_SIGIL_TEX
+	sigil.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	sigil.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	sigil.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	emblem.add_child(sigil)
 
 
 func _add_progress_card(
@@ -751,33 +733,48 @@ func _add_progress_card(
 	card.name = "%sCard" % title
 	card.position = position
 	card.size = dimensions
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color("100c10")
-	style.border_color = Color("56303b")
-	style.set_border_width_all(1)
-	card.add_theme_stylebox_override("panel", style)
+	card.add_theme_stylebox_override("panel", _make_gothic_panel_style(22.0, 6.0))
 	_screen_root.add_child(card)
 	var content := _panel_content(card)
-	_add_color_rect(content, "%sAccent" % title, Vector2.ZERO, Vector2(dimensions.x, 2.0), Color("ff405a"))
 	var title_label := _add_label(
 		content,
 		title.to_upper(),
-		Vector2(18.0, 8.0),
-		Vector2(dimensions.x - 36.0, 22.0),
-		12,
-		Color("e3b57f")
+		Vector2(10.0, 4.0),
+		Vector2(dimensions.x - 32.0, 20.0),
+		11,
+		Color("e3b57f"),
+		HORIZONTAL_ALIGNMENT_CENTER
 	)
 	title_label.name = "%sTitle" % title
 	var value_label := _add_label(
 		content,
 		value,
-		Vector2(18.0, 30.0),
-		Vector2(dimensions.x - 36.0, 40.0),
-		34,
-		Color("f4eee8")
+		Vector2(10.0, 24.0),
+		Vector2(dimensions.x - 32.0, 36.0),
+		28,
+		Color("faf2ea"),
+		HORIZONTAL_ALIGNMENT_CENTER
 	)
 	value_label.name = "%sValue" % title
 	return card
+
+
+func _add_ornamental_divider(
+	parent: Control,
+	node_name: String,
+	position: Vector2,
+	dimensions: Vector2
+) -> TextureRect:
+	var divider := TextureRect.new()
+	divider.name = node_name
+	divider.texture = DIVIDER_TEX
+	divider.position = position
+	divider.size = dimensions
+	divider.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	divider.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(divider)
+	return divider
 
 
 func _add_color_rect(
@@ -873,7 +870,7 @@ func _select_previous_self(response: String) -> void:
 	_clear_overlay()
 
 
-func _create_screen_layer(background_path: String) -> void:
+func _create_screen_layer(background_path: String, shade_alpha: float = 0.42) -> void:
 	_screen_layer = CanvasLayer.new()
 	_screen_layer.layer = 5
 	add_child(_screen_layer)
@@ -901,7 +898,7 @@ func _create_screen_layer(background_path: String) -> void:
 
 	var shade := ColorRect.new()
 	shade.name = "BackgroundShade"
-	shade.color = Color(0.015, 0.025, 0.03, 0.42)
+	shade.color = Color(0.012, 0.008, 0.016, shade_alpha)
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_screen_root.add_child(shade)
@@ -1010,10 +1007,17 @@ func _update_tutorial_step() -> void:
 func _get_tutorial_focus_rect(target: String) -> Rect2:
 	match target:
 		"health":
+			var health_frame := _stage.find_child("HealthFrame", true, false) as Control
+			if health_frame != null:
+				var rect := _control_rect_in_design_canvas(health_frame)
+				return Rect2(
+					Vector2(maxf(8.0, rect.position.x - 40.0), maxf(8.0, rect.position.y - 18.0)),
+					Vector2(rect.size.x + 56.0, 88.0)
+				)
 			var health_label := _stage.find_child("HealthValue", true, false) as Control
 			if health_label != null:
 				var rect := _control_rect_in_design_canvas(health_label)
-				return Rect2(rect.position + Vector2(-380.0, -5.0), Vector2(510.0, 80.0))
+				return Rect2(Vector2(10.0, 8.0), Vector2(maxf(290.0, rect.size.x + 120.0), 88.0))
 		"player":
 			return _world_node_focus_rect(_stage.get_node("Player") as Node2D, Vector2(116.0, 144.0))
 		"switch":
@@ -1241,39 +1245,36 @@ func _show_pause_menu() -> void:
 	_clear_control_children(_pause_root)
 	var shade := ColorRect.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.015, 0.025, 0.03, 0.88)
+	shade.color = Color(0.012, 0.008, 0.018, 0.84)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_root.add_child(shade)
-	var panel := _make_panel(_pause_root, Vector2(360, 126), Vector2(560, 468))
+	var panel := _make_panel(_pause_root, Vector2(352, 114), Vector2(576, 492))
 	var content := _panel_content(panel)
-	_add_color_rect(content, "PauseAccent", Vector2.ZERO, Vector2(544, 3), Color("ff405a"))
-	_add_label(content, "RUN PAUSED", Vector2(32, 26), Vector2(480, 56), 38, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
-	_add_label(content, "THE FACILITY IS WAITING.", Vector2(32, 82), Vector2(480, 28), 14, Color("c5a18e"), HORIZONTAL_ALIGNMENT_CENTER)
-	var resume_btn := _add_button(content, "RESUME RUN  /  ESC", Vector2(52, 132), Vector2(440, 54), Color("315b4d"), _toggle_pause)
+	_add_label(content, "RUN PAUSED", Vector2(32, 24), Vector2(496, 52), 38, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_ornamental_divider(content, "PauseDivider", Vector2(96, 76), Vector2(368, 22))
+	_add_label(content, "THE DUNGEON WAITS IN SILENCE.", Vector2(32, 102), Vector2(496, 26), 13, Color("cfaea0"), HORIZONTAL_ALIGNMENT_CENTER)
+	var resume_btn := _add_button(content, "RESUME RUN  /  ESC", Vector2(56, 146), Vector2(448, 54), Color.WHITE, _toggle_pause, true)
 	resume_btn.add_theme_font_size_override("font_size", 15)
-	resume_btn.add_theme_stylebox_override("normal", _button_style(Color("19372e"), Color("4aa083"), 2))
-	resume_btn.add_theme_stylebox_override("hover", _button_style(Color("234d40"), Color("74d8b4"), 2))
-	_add_button(content, "SETTINGS", Vector2(52, 198), Vector2(440, 52), Color("293c3d"), _show_settings.bind(true))
-	var leave_btn := _add_button(content, "RETURN TO MAIN MENU", Vector2(52, 262), Vector2(440, 52), Color("67433a"), _show_abandon_confirmation)
-	leave_btn.add_theme_stylebox_override("normal", _button_style(Color("2b1218"), Color("8e3545"), 2))
-	leave_btn.add_theme_stylebox_override("hover", _button_style(Color("421720"), Color("ff5366"), 2))
+	_add_button(content, "SETTINGS", Vector2(56, 212), Vector2(448, 52), Color.WHITE, _show_settings.bind(true), false)
+	var leave_btn := _add_button(content, "RETURN TO MAIN MENU", Vector2(56, 276), Vector2(448, 52), Color.WHITE, _show_abandon_confirmation, false)
+	leave_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_SECONDARY_TEX, 12.0, Color(1.0, 0.72, 0.76, 1.0)))
 	_add_label(
 		content,
 		"Leaving ends this attempt and records a defeat.",
-		Vector2(42, 322),
-		Vector2(460, 26),
+		Vector2(42, 336),
+		Vector2(476, 26),
 		12,
-		Color("c5a18e"),
+		Color("cfaea0"),
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
-	_add_color_rect(content, "PauseControlsRule", Vector2(52, 360), Vector2(440, 1), Color("3c2430"))
+	_add_color_rect(content, "PauseControlsRule", Vector2(56, 374), Vector2(448, 1), Color("462936"))
 	_add_label(
 		content,
 		"WASD Move  ·  SPACE Attack  ·  1 / 2 / 3 Skills\nQ Swap Weapon  ·  SHIFT Dash  ·  E Potion  ·  Click Lock Target",
-		Vector2(36, 370),
-		Vector2(472, 64),
+		Vector2(36, 384),
+		Vector2(488, 64),
 		11,
-		Color("9e8c94"),
+		Color("a8949e"),
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 
@@ -1284,15 +1285,15 @@ func _show_pause_settings() -> void:
 	_clear_control_children(_pause_root)
 	var shade := ColorRect.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.015, 0.025, 0.03, 0.92)
+	shade.color = Color(0.012, 0.008, 0.018, 0.88)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	_pause_root.add_child(shade)
-	var panel := _make_panel(_pause_root, Vector2(360, 140), Vector2(560, 440))
+	var panel := _make_panel(_pause_root, Vector2(352, 130), Vector2(576, 460))
 	var content := _panel_content(panel)
-	_add_color_rect(content, "PauseSettingsAccent", Vector2.ZERO, Vector2(544, 3), Color("ff405a"))
-	_add_label(content, "SETTINGS", Vector2(45, 28), Vector2(454, 58), 38, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
-	_build_audio_settings(content, 118.0)
-	_add_button(content, "BACK TO PAUSE MENU", Vector2(48, 354), Vector2(448, 54), Color("315b4d"), _leave_pause_settings)
+	_add_label(content, "SETTINGS", Vector2(48, 24), Vector2(464, 52), 38, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_ornamental_divider(content, "PauseSettingsDivider", Vector2(96, 78), Vector2(368, 22))
+	_build_audio_settings(content, 122.0)
+	_add_button(content, "BACK TO PAUSE MENU", Vector2(56, 366), Vector2(448, 54), Color.WHITE, _leave_pause_settings, true)
 
 
 func _leave_pause_settings() -> void:
@@ -1312,29 +1313,25 @@ func _show_abandon_confirmation() -> void:
 	_pause_root.add_child(dialog)
 	var shade := ColorRect.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.01, 0.015, 0.02, 0.82)
+	shade.color = Color(0.01, 0.008, 0.015, 0.82)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
 	dialog.add_child(shade)
-	var panel := _make_panel(dialog, Vector2(356, 188), Vector2(568, 344))
+	var panel := _make_panel(dialog, Vector2(350, 180), Vector2(580, 360))
 	var content := _panel_content(panel)
-	_add_color_rect(content, "AbandonAccent", Vector2.ZERO, Vector2(552, 3), Color("ff405a"))
-	_add_label(content, "LEAVE THIS RUN?", Vector2(24, 34), Vector2(504, 48), 28, Color("f0efe2"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_label(content, "LEAVE THIS RUN?", Vector2(24, 28), Vector2(516, 46), 28, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
+	_add_ornamental_divider(content, "AbandonDivider", Vector2(102, 76), Vector2(360, 22))
 	var description := _add_label(
 		content,
 		"Leaving ends the attempt as a defeat.\nYou get 10 scrap and record this survivor as an echo.",
-		Vector2(44, 96),
-		Vector2(464, 86),
+		Vector2(44, 108),
+		Vector2(476, 86),
 		15,
-		Color("c5a18e"),
+		Color("d4b6a8"),
 		HORIZONTAL_ALIGNMENT_CENTER
 	)
 	description.name = "AbandonDescription"
-	var stay_btn := _add_button(content, "STAY IN THE DUNGEON", Vector2(40, 220), Vector2(224, 56), Color("315b4d"), _show_pause_menu)
-	stay_btn.add_theme_stylebox_override("normal", _button_style(Color("19372e"), Color("4aa083"), 2))
-	stay_btn.add_theme_stylebox_override("hover", _button_style(Color("234d40"), Color("74d8b4"), 2))
-	var confirm_leave_btn := _add_button(content, "LEAVE RUN", Vector2(288, 220), Vector2(224, 56), Color("67433a"), _confirm_return_to_menu)
-	confirm_leave_btn.add_theme_stylebox_override("normal", _button_style(Color("45151f"), Color("e04458"), 2))
-	confirm_leave_btn.add_theme_stylebox_override("hover", _button_style(Color("5d1b28"), Color("ff6578"), 2))
+	_add_button(content, "STAY IN THE DUNGEON", Vector2(40, 232), Vector2(232, 56), Color.WHITE, _show_pause_menu, false)
+	_add_button(content, "LEAVE RUN", Vector2(292, 232), Vector2(232, 56), Color.WHITE, _confirm_return_to_menu, true)
 
 
 func _confirm_return_to_menu() -> void:
@@ -1442,24 +1439,26 @@ func _add_button(
 	position: Vector2,
 	dimensions: Vector2,
 	_color: Color,
-	action: Callable
+	action: Callable,
+	primary: bool = false
 ) -> Button:
 	var button := Button.new()
 	button.text = text
 	button.position = position
 	button.size = dimensions
-	button.add_theme_font_size_override("font_size", 13)
+	button.add_theme_font_size_override("font_size", 14)
 	button.alignment = HORIZONTAL_ALIGNMENT_CENTER
-	button.add_theme_color_override("font_color", Color("f0efe2"))
-	button.add_theme_color_override("font_hover_color", Color("ff7080"))
+	button.add_theme_color_override("font_color", Color("faf2eb") if primary else Color("f0e8e2"))
+	button.add_theme_color_override("font_hover_color", Color("fff6ec"))
 	button.add_theme_color_override("font_disabled_color", Color("81777c"))
 	button.clip_text = true
 	button.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	button.add_theme_stylebox_override("normal", _button_style(Color("170f13"), Color("56303b"), 0))
-	button.add_theme_stylebox_override("hover", _button_style(Color("28131a"), Color("ff5366"), 0))
-	button.add_theme_stylebox_override("pressed", _button_style(Color("3a1520"), Color("c64054"), 0))
-	button.add_theme_stylebox_override("disabled", _button_style(Color("1d191d"), Color("40343a"), 0))
-	button.add_theme_stylebox_override("focus", _button_style(Color("170f13"), Color("ff5366"), 0))
+	var base_tex := BTN_PRIMARY_TEX if primary else BTN_SECONDARY_TEX
+	button.add_theme_stylebox_override("normal", _make_gothic_button_style(base_tex))
+	button.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX))
+	button.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_HOVER_TEX, 12.0, Color(0.86, 0.78, 0.80, 1.0)))
+	button.add_theme_stylebox_override("disabled", _button_style(Color("1a151a"), Color("3a2f35"), 2))
+	button.add_theme_stylebox_override("focus", _make_gothic_button_style(BTN_HOVER_TEX))
 	button.pressed.connect(func() -> void: _audio_manager.play_sfx("ui"))
 	button.pressed.connect(action)
 	parent.add_child(button)
@@ -1470,23 +1469,40 @@ func _make_panel(parent: Control, position: Vector2, dimensions: Vector2) -> Pan
 	var panel := PanelContainer.new()
 	panel.position = position
 	panel.size = dimensions
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.018, 0.012, 0.022, 1.0)
-	style.border_color = Color("69404b")
-	style.set_border_width_all(1)
-	style.content_margin_left = 8.0
-	style.content_margin_top = 8.0
-	style.content_margin_right = 8.0
-	style.content_margin_bottom = 8.0
-	style.corner_radius_top_left = 2
-	style.corner_radius_top_right = 2
-	style.corner_radius_bottom_left = 2
-	style.corner_radius_bottom_right = 2
-	style.shadow_color = Color(0.0, 0.0, 0.0, 0.78)
-	style.shadow_size = 14
-	panel.add_theme_stylebox_override("panel", style)
+	panel.add_theme_stylebox_override("panel", _make_gothic_panel_style())
 	parent.add_child(panel)
 	return panel
+
+
+func _make_gothic_panel_style(slice_margin: float = 36.0, content_margin: float = 8.0) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = PANEL_FRAME_TEX
+	style.texture_margin_left = slice_margin
+	style.texture_margin_top = slice_margin
+	style.texture_margin_right = slice_margin
+	style.texture_margin_bottom = slice_margin
+	style.content_margin_left = content_margin
+	style.content_margin_top = content_margin
+	style.content_margin_right = content_margin
+	style.content_margin_bottom = content_margin
+	return style
+
+
+func _make_gothic_button_style(
+	tex: Texture2D,
+	left_margin: float = 12.0,
+	tint: Color = Color.WHITE
+) -> StyleBoxTexture:
+	var style := StyleBoxTexture.new()
+	style.texture = tex
+	style.texture_margin_left = 28.0
+	style.texture_margin_top = 14.0
+	style.texture_margin_right = 28.0
+	style.texture_margin_bottom = 14.0
+	style.content_margin_left = left_margin
+	style.content_margin_right = 12.0
+	style.modulate_color = tint
+	return style
 
 
 func _button_style(background: Color, outline: Color, corner_radius: int = 3) -> StyleBoxFlat:
