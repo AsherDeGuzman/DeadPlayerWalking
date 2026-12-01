@@ -9,4 +9,5 @@ floor_name = "Deep Dungeon"
 room_count = 4
 base_enemy_count = 6
 healing_room_index = 1
+boss_id = &"plague_harvester"
 theme_color = Color(0.207843, 0.156863, 0.196078, 1)

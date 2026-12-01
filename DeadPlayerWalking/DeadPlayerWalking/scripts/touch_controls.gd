@@ -10,7 +10,6 @@ signal target_tapped(screen_position: Vector2)
 const HEALING_POTION_ICON := preload("res://ASSETS/PICKUPS AND GAMEPLAY ASSETS/Asset 34 — Healing pickup.png")
 const ACTION_KEY_HINTS := {
 	"attack": "SPACE",
-	"switch": "Q",
 	"dodge": "SHIFT",
 	"interact": "E",
 }
@@ -83,8 +82,6 @@ func _hit_test_action(position: Vector2) -> String:
 	var scale_factor := _layout_scale()
 	if position.distance_to(_attack_center()) <= 56.0 * scale_factor:
 		return "attack"
-	if position.distance_to(_weapon_switch_center()) <= 42.0 * scale_factor:
-		return "weapon_switch"
 	if position.distance_to(_dodge_center()) <= 53.0 * scale_factor:
 		return "dodge"
 	if position.distance_to(_interact_center()) <= 43.0 * scale_factor:
@@ -182,14 +179,21 @@ func get_action_centers_for_size(viewport_size: Vector2) -> Dictionary:
 
 
 func set_weapon(weapon_id: StringName) -> void:
-	_attack_label = "BOLT" if weapon_id == &"warden_crossbow" else "STRIKE"
+	match weapon_id:
+		&"marksman_bow", &"warden_crossbow":
+			_attack_label = "BOLT"
+		&"tank_bulwark":
+			_attack_label = "SMASH"
+		&"mage_focus":
+			_attack_label = "CAST"
+		_:
+			_attack_label = "STRIKE"
 	queue_redraw()
 
 
 func _draw() -> void:
 	var scale_factor := _layout_scale()
 	_draw_action(_attack_center(), 62.0 * scale_factor, _attack_label, "attack", _pressed_action == "attack", _hovered_action == "attack")
-	_draw_action(_weapon_switch_center(), 48.0 * scale_factor, "SWAP", "switch", _pressed_action == "weapon_switch", _hovered_action == "weapon_switch")
 	_draw_action(_dodge_center(), 48.0 * scale_factor, "DASH", "dodge", _pressed_action == "dodge", _hovered_action == "dodge")
 	var interact_label := str(_potion_count) if _potion_count > 0 else ""
 	_draw_action(_interact_center(), 43.0 * scale_factor, interact_label, "interact", _pressed_action == "interact", _hovered_action == "interact")
@@ -256,7 +260,7 @@ func _draw_action(center: Vector2, radius: float, title: String, action: String,
 			source = Rect2(220.0, 520.0, 550.0, 490.0)
 		elif action == "dodge":
 			source = Rect2(800.0, 520.0, 520.0, 490.0)
-		elif title == "BOLT":
+		elif title == "BOLT" or title == "CAST":
 			source = Rect2(800.0, 0.0, 520.0, 500.0)
 		var icon_size := Vector2.ONE * draw_radius * 1.48
 		var tint := Color("ffc06e") if pressed else (Color("ffffff") if hovered else Color("f5f5e9"))

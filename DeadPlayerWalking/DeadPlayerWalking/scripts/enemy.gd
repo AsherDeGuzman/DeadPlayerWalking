@@ -36,6 +36,20 @@ const SOUL_REAPER_HURT_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Floo
 const SOUL_REAPER_DEATH_SHEET := preload("res://ASSETS/ORDINARY ENEMY ASSETS/Floor 10 Unique Mobs/Soul Reaper/Soul Reaper — Death Sheet.png")
 const DEATH_EFFECT_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Asset 38 — Enemy Death Effect.png")
 const DEATH_EFFECT_FRAME_SIZE := Vector2(362.0, 724.0)
+const MOB_LEAP_IMPACT_VFX_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Mob Skills/Mob Leap Impact VFX Sheet.png")
+const MOB_CHARGED_ARROW_VFX_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Mob Skills/Mob Charged Arrow VFX Sheet.png")
+const MOB_LEAP_INDICATOR_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Indicators/Leap Target Indicator Sheet.png")
+const MOB_SHOT_INDICATOR_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Indicators/Charged Shot Sightline Sheet.png")
+const MOB_LEAP_COOLDOWN := 4.8
+const MOB_LEAP_WINDUP := 0.54
+const MOB_LEAP_DURATION := 0.32
+const MOB_LEAP_MIN_RANGE := 100.0
+const MOB_LEAP_MAX_RANGE := 330.0
+const MOB_LEAP_IMPACT_RADIUS := 74.0
+const MOB_CHARGED_ARROW_COOLDOWN := 5.0
+const MOB_CHARGED_ARROW_WINDUP := 0.85
+const MOB_CHARGED_ARROW_MIN_RANGE := 115.0
+const MOB_CHARGED_ARROW_MAX_RANGE := 460.0
 const PREVIOUS_SELF_FRAME_SIZE := 128.0
 const FLOOR_10_ELITE_FRAME_SIZE := 224.0
 const ECHO_SKILL_ORDER: Array[StringName] = [
@@ -216,10 +230,19 @@ const FLOOR_SPEED_STEP := 7.0
 const MELEE_MOBILITY_MULTIPLIER := 1.4
 const KNOCKBACK_DECELERATION := 1400.0
 const PREVIOUS_SELF_RENDER_HEIGHT := 140.0
+const NAV_REPATH_INTERVAL := 0.22
+const NAV_WAYPOINT_REACH := 22.0
+const NAV_GOAL_SHIFT_THRESHOLD_SQ := 2304.0
+const SEPARATION_RADIUS := 48.0
+const SEPARATION_WEIGHT := 0.72
+const STUCK_CHECK_INTERVAL := 0.30
+const STUCK_MIN_PROGRESS := 8.0
 
 static var _animation_frames: Dictionary = {}
 static var _previous_self_directional_frames: SpriteFrames
 static var _death_effect_frames: SpriteFrames
+static var _mob_skill_vfx_frames: SpriteFrames
+static var _mob_indicator_frames: SpriteFrames
 
 var target: RunnerController
 var _audio_manager: GameAudioManager
@@ -265,6 +288,29 @@ var _echo_banner_time := 0.0
 var _echo_last_cast_skill: StringName = &""
 var _echo_skill_cast_count := 0
 
+var _mob_skill_cooldown := 2.4
+var _mob_skill_active: StringName = &""
+var _mob_skill_windup := 0.0
+var _mob_skill_windup_duration := 0.54
+var _mob_skill_target_pos := Vector2.ZERO
+var _mob_skill_aim_dir := Vector2.DOWN
+var _mob_leap_time := 0.0
+var _mob_leap_start := Vector2.ZERO
+var _mob_leap_saved_mask := 6
+var _mob_skill_cast_count := 0
+var _mob_indicator_sprite: AnimatedSprite2D
+
+var _parent_room: DungeonRoom
+var _nav_path: PackedVector2Array = PackedVector2Array()
+var _nav_waypoint_index := 0
+var _nav_repath_timer := 0.0
+var _nav_last_goal := Vector2.ZERO
+var _stuck_timer := 0.0
+var _stuck_last_position := Vector2.ZERO
+var _unstuck_time := 0.0
+var _unstuck_sign := 1.0
+var _flank_sign := 1.0
+
 @onready var _art_sprite := $Art as Sprite2D
 @onready var _mob_health_bar := get_node_or_null("MobHealthBar") as MobHealthBar
 
@@ -272,6 +318,9 @@ var _echo_skill_cast_count := 0
 func _ready() -> void:
 	_audio_manager = get_node("/root/AudioManager") as GameAudioManager
 	_animation_sprite = get_node_or_null("Animation") as AnimatedSprite2D
+	_flank_sign = -1.0 if (get_instance_id() % 2 == 0) else 1.0
+	_unstuck_sign = _flank_sign
+	_stuck_last_position = global_position
 	z_index = 2
 	if is_previous_self:
 		_configure_previous_self_art()
@@ -291,6 +340,7 @@ func configure_player(
 	_room_entry_count: int = 0
 ) -> void:
 	target = player
+	_reset_navigation_state()
 	if not is_previous_self:
 		max_health = archetype.maximum_health
 		health = max_health
@@ -300,6 +350,13 @@ func configure_player(
 		_knockback_velocity = Vector2.ZERO
 		_attack_cooldown = archetype.attack_cooldown
 		_has_crossbow = false
+		_mob_skill_active = &""
+		_mob_skill_windup = 0.0
+		_mob_leap_time = 0.0
+		_mob_skill_cast_count = 0
+		_mob_skill_cooldown = 2.0 + float(get_instance_id() % 5) * 0.35
+		if _animation_sprite != null:
+			_animation_sprite.position = Vector2.ZERO
 		_update_health_bar()
 		queue_redraw()
 		return
@@ -394,6 +451,18 @@ func apply_stun(duration: float) -> void:
 	if health <= 0 or duration <= 0.0:
 		return
 	_stun_time = maxf(_stun_time, duration)
+	_cancel_mob_skill()
+
+
+func _cancel_mob_skill() -> void:
+	if _mob_leap_time > 0.0:
+		collision_mask = _mob_leap_saved_mask
+	_mob_skill_active = &""
+	_mob_skill_windup = 0.0
+	_mob_leap_time = 0.0
+	_hide_mob_indicator()
+	if _animation_sprite != null and not is_previous_self:
+		_animation_sprite.position = Vector2.ZERO
 
 
 func apply_knockback(direction: Vector2, strength: float, duration: float = 0.2) -> void:
@@ -421,6 +490,7 @@ func take_damage(amount: int) -> void:
 	_update_health_bar()
 	_hit_flash = 0.16
 	if health == 0:
+		_cancel_mob_skill()
 		_spawn_death_effect()
 		defeated.emit("previous_self" if is_previous_self else "ordinary")
 		if _animation_sprite != null and not is_previous_self:
@@ -523,16 +593,36 @@ func _physics_process(delta: float) -> void:
 			if _echo_skill_windup <= 0.0:
 				_execute_echo_skill(_echo_active_skill)
 			return
+	else:
+		_mob_skill_cooldown = maxf(0.0, _mob_skill_cooldown - delta)
+		if _mob_leap_time > 0.0:
+			_step_mob_leap(delta)
+			return
+		if _mob_skill_windup > 0.0:
+			_step_mob_skill_windup(delta)
+			return
 
+	var room := _get_parent_room()
+	var has_los := room == null or room.has_clear_corridor(global_position, target.global_position, 8.0)
+	var is_ranged_mode := (is_previous_self and _has_crossbow) or (not is_previous_self and archetype.is_ranged)
 	var preferred_distance := _get_preferred_attack_distance()
 	var pursuit_velocity := Vector2.ZERO
 	if distance <= _get_detection_range():
-		pursuit_velocity = _pursuit_movement(offset, distance, preferred_distance) * movement_speed
+		pursuit_velocity = _compute_navigation_velocity(
+			offset,
+			distance,
+			preferred_distance,
+			is_ranged_mode,
+			has_los,
+			delta
+		)
 	if _knockback_time > 0.0:
 		velocity = _knockback_velocity
 	else:
-		velocity = pursuit_velocity
+		velocity = velocity.move_toward(pursuit_velocity, maxf(movement_speed * 9.5, 420.0) * delta)
 	move_and_slide()
+	if not has_los and velocity.length_squared() > 25.0 and _windup_time <= 0.0:
+		_facing = velocity.normalized()
 	_update_obstacle_draw_order()
 	if is_previous_self:
 		_update_previous_self_animation(delta)
@@ -541,8 +631,16 @@ func _physics_process(delta: float) -> void:
 			and _echo_skill_cooldown <= 0.0
 			and _windup_time <= 0.0
 			and distance <= 460.0
+			and has_los
 		):
 			_begin_echo_skill(_choose_echo_skill(distance))
+			return
+	elif _mob_skill_cooldown <= 0.0 and _windup_time <= 0.0 and has_los:
+		if not archetype.is_ranged and distance >= MOB_LEAP_MIN_RANGE and distance <= MOB_LEAP_MAX_RANGE:
+			begin_mob_skill()
+			return
+		elif archetype.is_ranged and distance >= MOB_CHARGED_ARROW_MIN_RANGE and distance <= MOB_CHARGED_ARROW_MAX_RANGE:
+			begin_mob_skill()
 			return
 
 	var attack_range := _get_attack_range()
@@ -550,7 +648,8 @@ func _physics_process(delta: float) -> void:
 		(is_previous_self and _has_crossbow and distance > 120.0)
 		or (not is_previous_self and archetype.is_ranged)
 	)
-	if distance <= attack_range and _attack_cooldown <= 0.0 and _windup_time <= 0.0:
+	var can_attack := distance <= attack_range and (not ranged_attack or has_los)
+	if can_attack and _attack_cooldown <= 0.0 and _windup_time <= 0.0:
 		_begin_attack_telegraph(ranged_attack)
 	if not is_previous_self and _animation_sprite != null and _hit_flash <= 0.0:
 		if _windup_time > 0.0:
@@ -576,6 +675,226 @@ func _physics_process(delta: float) -> void:
 			_windup_is_ranged = false
 	if _windup_time > 0.0:
 		queue_redraw()
+
+
+func begin_mob_skill() -> bool:
+	if is_previous_self or target == null or not is_instance_valid(target) or archetype == null:
+		return false
+	var target_pos := target.global_position
+	var room := _get_parent_room()
+	if not archetype.is_ranged:
+		_mob_skill_active = &"melee_leap"
+		_mob_skill_windup_duration = MOB_LEAP_WINDUP
+		_mob_skill_windup = MOB_LEAP_WINDUP
+		if room != null:
+			target_pos = room.to_global(room.clamp_point_to_playable_area(room.to_local(target_pos), 36.0))
+		_mob_skill_target_pos = target_pos
+		var to_dest := target_pos - global_position
+		_mob_skill_aim_dir = to_dest.normalized() if to_dest.length_squared() > 0.01 else _facing
+	else:
+		_mob_skill_active = &"charged_arrow"
+		_mob_skill_windup_duration = MOB_CHARGED_ARROW_WINDUP
+		_mob_skill_windup = MOB_CHARGED_ARROW_WINDUP
+		_mob_skill_target_pos = target_pos
+		var to_aim := target_pos - global_position
+		_mob_skill_aim_dir = to_aim.normalized() if to_aim.length_squared() > 0.01 else _facing
+	_facing = _mob_skill_aim_dir
+	_windup_time = 0.0
+	if _animation_sprite != null:
+		_play_animation("attack")
+	if _audio_manager != null:
+		_audio_manager.play_sfx("enemy_windup")
+	_update_mob_indicator(0.0)
+	queue_redraw()
+	return true
+
+
+func _ensure_mob_indicator() -> AnimatedSprite2D:
+	if is_instance_valid(_mob_indicator_sprite):
+		return _mob_indicator_sprite
+	if not is_inside_tree():
+		return null
+	if _mob_indicator_frames == null:
+		_mob_indicator_frames = SpriteFrames.new()
+		if _mob_indicator_frames.has_animation("default"):
+			_mob_indicator_frames.remove_animation("default")
+		var ind_specs := [
+			{"name": "leap", "tex": MOB_LEAP_INDICATOR_SHEET, "w": 256.0, "h": 256.0, "fps": 14.0},
+			{"name": "shot", "tex": MOB_SHOT_INDICATOR_SHEET, "w": 384.0, "h": 128.0, "fps": 14.0},
+		]
+		for spec in ind_specs:
+			var aname := str(spec["name"])
+			var tex := spec["tex"] as Texture2D
+			var fw := float(spec["w"])
+			var fh := float(spec["h"])
+			_mob_indicator_frames.add_animation(aname)
+			_mob_indicator_frames.set_animation_speed(aname, float(spec["fps"]))
+			_mob_indicator_frames.set_animation_loop(aname, true)
+			for i in range(10):
+				var atlas := AtlasTexture.new()
+				atlas.atlas = tex
+				atlas.region = Rect2(float(i) * fw, 0.0, fw, fh)
+				_mob_indicator_frames.add_frame(aname, atlas)
+	_mob_indicator_sprite = AnimatedSprite2D.new()
+	_mob_indicator_sprite.name = "MobSkillIndicator"
+	_mob_indicator_sprite.sprite_frames = _mob_indicator_frames
+	_mob_indicator_sprite.visible = false
+	_mob_indicator_sprite.z_index = 1
+	add_child(_mob_indicator_sprite)
+	return _mob_indicator_sprite
+
+
+func _update_mob_indicator(progress: float) -> void:
+	var ind := _ensure_mob_indicator()
+	if ind == null or _mob_skill_active == &"":
+		return
+	var frame_idx := clampi(int(progress * 9.99), 0, 9)
+	ind.visible = true
+	if _mob_skill_active == &"melee_leap":
+		ind.animation = "leap"
+		ind.frame = frame_idx
+		ind.global_position = _mob_skill_target_pos
+		ind.rotation = 0.0
+		ind.scale = Vector2.ONE * (MOB_LEAP_IMPACT_RADIUS / 106.0)
+		ind.modulate = Color(1.0, 0.92, 0.90, 0.88)
+	elif _mob_skill_active == &"charged_arrow":
+		ind.animation = "shot"
+		ind.frame = frame_idx
+		var dist := clampf(global_position.distance_to(_mob_skill_target_pos), 140.0, 440.0)
+		ind.position = _mob_skill_aim_dir * (dist * 0.5)
+		ind.rotation = _mob_skill_aim_dir.angle()
+		ind.scale = Vector2(dist / 352.0, 0.56)
+		ind.modulate = Color(1.0, 0.90, 0.82, 0.92)
+
+
+func _hide_mob_indicator() -> void:
+	if is_instance_valid(_mob_indicator_sprite):
+		_mob_indicator_sprite.visible = false
+
+
+func get_active_mob_skill() -> StringName:
+	return _mob_skill_active
+
+
+func get_mob_skill_cast_count() -> int:
+	return _mob_skill_cast_count
+
+
+func _step_mob_skill_windup(delta: float) -> void:
+	_mob_skill_windup = maxf(0.0, _mob_skill_windup - delta)
+	velocity = Vector2.ZERO
+	move_and_slide()
+	_update_obstacle_draw_order()
+	if _animation_sprite != null:
+		_animation_sprite.flip_h = _mob_skill_aim_dir.x < -0.15
+		_animation_sprite.modulate = Color("ffd29c") if _mob_skill_active == &"melee_leap" else Color("ff9282")
+	var progress := 1.0 - (_mob_skill_windup / maxf(_mob_skill_windup_duration, 0.01))
+	_update_mob_indicator(progress)
+	queue_redraw()
+	if _mob_skill_windup <= 0.0:
+		if _mob_skill_active == &"melee_leap":
+			_mob_leap_start = global_position
+			_mob_leap_time = MOB_LEAP_DURATION
+			_mob_leap_saved_mask = collision_mask
+			collision_mask = 4
+			_mob_skill_cast_count += 1
+			if _audio_manager != null:
+				_audio_manager.play_sfx("dash")
+		elif _mob_skill_active == &"charged_arrow":
+			_execute_charged_arrow()
+
+
+func _step_mob_leap(delta: float) -> void:
+	_mob_leap_time = maxf(0.0, _mob_leap_time - delta)
+	var progress := 1.0 - (_mob_leap_time / maxf(MOB_LEAP_DURATION, 0.01))
+	global_position = _mob_leap_start.lerp(_mob_skill_target_pos, progress)
+	if _animation_sprite != null:
+		_animation_sprite.position = Vector2(0.0, -sin(progress * PI) * 62.0)
+		_animation_sprite.modulate = Color("ffe0b2")
+	_update_obstacle_draw_order()
+	_update_mob_indicator(1.0)
+	queue_redraw()
+	if _mob_leap_time <= 0.0:
+		_hide_mob_indicator()
+		global_position = _mob_skill_target_pos
+		collision_mask = _mob_leap_saved_mask
+		if _animation_sprite != null:
+			_animation_sprite.position = Vector2.ZERO
+			_animation_sprite.modulate = Color.WHITE
+		_spawn_mob_skill_vfx("leap_impact", global_position, 0.0, Vector2.ONE * 0.68)
+		if _audio_manager != null:
+			_audio_manager.play_sfx("skill_ground_impact")
+		if target != null and is_instance_valid(target) and target.global_position.distance_to(global_position) <= MOB_LEAP_IMPACT_RADIUS:
+			target.take_damage(maxi(1, roundi(float(attack_damage) * 1.35)))
+		_mob_skill_active = &""
+		_mob_skill_cooldown = MOB_LEAP_COOLDOWN
+		_attack_cooldown = maxf(_attack_cooldown, 0.85)
+
+
+func _execute_charged_arrow() -> void:
+	_hide_mob_indicator()
+	_mob_skill_cast_count += 1
+	var dir := _mob_skill_aim_dir.normalized() if _mob_skill_aim_dir.length_squared() > 0.01 else _facing.normalized()
+	if dir.length_squared() < 0.01:
+		dir = Vector2.DOWN
+	_spawn_mob_skill_vfx("charged_arrow", global_position + dir * 34.0, dir.angle(), Vector2.ONE * 0.65)
+	var dmg := maxi(1, roundi(float(attack_damage) * 1.6))
+	var bolt := _spawn_custom_projectile(dir, dmg, 840.0, 620.0, "ChargedArrowProjectile", 0)
+	if bolt != null and bolt.has_method("set_tinted_visuals"):
+		bolt.call("set_tinted_visuals", Color("fff2c4"), Color("ff4838"), Color("ff7838"), 1.4)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_quick_draw")
+	if _animation_sprite != null:
+		_animation_sprite.modulate = Color.WHITE
+	_mob_skill_active = &""
+	_mob_skill_cooldown = MOB_CHARGED_ARROW_COOLDOWN
+	_attack_cooldown = maxf(_attack_cooldown, 0.9)
+
+
+func _spawn_mob_skill_vfx(anim_name: String, world_pos: Vector2, rot: float, vfx_scale: Vector2) -> void:
+	if not is_inside_tree() or get_parent() == null:
+		return
+	if _mob_skill_vfx_frames == null:
+		_mob_skill_vfx_frames = SpriteFrames.new()
+		if _mob_skill_vfx_frames.has_animation("default"):
+			_mob_skill_vfx_frames.remove_animation("default")
+		var specs := [
+			{"name": "leap_impact", "tex": MOB_LEAP_IMPACT_VFX_SHEET, "w": 256.0, "h": 256.0, "fps": 24.0},
+			{"name": "charged_arrow", "tex": MOB_CHARGED_ARROW_VFX_SHEET, "w": 256.0, "h": 160.0, "fps": 25.0},
+		]
+		for spec in specs:
+			var n: String = spec["name"]
+			_mob_skill_vfx_frames.add_animation(n)
+			_mob_skill_vfx_frames.set_animation_speed(n, float(spec["fps"]))
+			_mob_skill_vfx_frames.set_animation_loop(n, false)
+			for i in range(16):
+				var frame := AtlasTexture.new()
+				frame.atlas = spec["tex"] as Texture2D
+				frame.region = Rect2(float(i) * float(spec["w"]), 0.0, float(spec["w"]), float(spec["h"]))
+				_mob_skill_vfx_frames.add_frame(n, frame)
+	var fx := AnimatedSprite2D.new()
+	fx.name = "MobSkillVfx"
+	fx.sprite_frames = _mob_skill_vfx_frames
+	fx.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx.scale = vfx_scale
+	fx.rotation = rot
+	fx.z_index = 3
+	var bloom_mat := CanvasItemMaterial.new()
+	bloom_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var bloom := AnimatedSprite2D.new()
+	bloom.name = "AdditiveBloom"
+	bloom.sprite_frames = _mob_skill_vfx_frames
+	bloom.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bloom.material = bloom_mat
+	bloom.scale = Vector2.ONE * 1.14
+	bloom.modulate = Color(1.0, 1.0, 1.0, 0.50)
+	bloom.z_index = 1
+	fx.add_child(bloom)
+	get_parent().add_child(fx)
+	fx.global_position = world_pos
+	fx.animation_finished.connect(fx.queue_free)
+	fx.play(anim_name)
+	bloom.play(anim_name)
 
 
 func _choose_echo_skill(distance: float) -> StringName:
@@ -629,7 +948,7 @@ func _execute_echo_skill(skill_id: StringName) -> void:
 			_audio_manager.play_sfx("skill_rending_dash")
 		&"spinning_blade":
 			var radius := 190.0 + float(bonus) * 12.0
-			var dmg := maxi(1, roundi(float(attack_damage) * _echo_sword_mult * 1.25 * (1.0 + float(bonus) * 0.20)))
+			var dmg := maxi(1, roundi(float(attack_damage) * _echo_sword_mult * 1.10 * (1.0 + float(bonus) * 0.12)))
 			_trigger_echo_ring(radius, Color("ff5c7a"))
 			_audio_manager.play_sfx("skill_spinning_blade")
 			if target.global_position.distance_to(global_position) <= radius:
@@ -637,7 +956,7 @@ func _execute_echo_skill(skill_id: StringName) -> void:
 			_echo_active_skill = &""
 		&"ground_impact":
 			var radius := 185.0
-			var dmg := maxi(1, roundi(float(attack_damage) * _echo_sword_mult * 2.0 * (1.0 + float(bonus) * 0.22)))
+			var dmg := maxi(1, roundi(float(attack_damage) * _echo_sword_mult * 1.95 * (1.0 + float(bonus) * 0.14)))
 			_trigger_echo_ring(radius, Color("ffb357"))
 			_audio_manager.play_sfx("skill_ground_impact")
 			if target.global_position.distance_to(global_position) <= radius:
@@ -650,7 +969,7 @@ func _execute_echo_skill(skill_id: StringName) -> void:
 			_echo_dash_time = 0.22
 			_echo_dash_hit_applied = true
 			_echo_afterimage_timer = 0.0
-			var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult * 0.85 * (1.0 + float(bonus) * 0.20)))
+			var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult * 0.72 * (1.0 + float(bonus) * 0.12)))
 			for angle_offset in [-0.16, 0.0, 0.16]:
 				var bolt := _spawn_custom_projectile(
 					aim.rotated(angle_offset),
@@ -666,7 +985,7 @@ func _execute_echo_skill(skill_id: StringName) -> void:
 			_audio_manager.play_sfx("skill_phantom_vault")
 		&"volley":
 			var bolt_count := 5 + int(bonus / 2)
-			var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult * 0.58 * (1.0 + float(bonus) * 0.18)))
+			var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult * 0.48 * (1.0 + float(bonus) * 0.12)))
 			var spread := 0.72
 			for i in range(bolt_count):
 				var frac := (float(i) / float(maxi(1, bolt_count - 1))) - 0.5
@@ -684,7 +1003,7 @@ func _execute_echo_skill(skill_id: StringName) -> void:
 			_audio_manager.play_sfx("skill_volley")
 			_echo_active_skill = &""
 		&"shadow_shot":
-			var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult * 2.35 * (1.0 + float(bonus) * 0.22)))
+			var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult * 2.4 * (1.0 + float(bonus) * 0.14)))
 			var pierce := 1 + int(bonus / 2)
 			var bolt := _spawn_custom_projectile(
 				aim,
@@ -724,7 +1043,7 @@ func _step_echo_dash(delta: float) -> void:
 	):
 		_echo_dash_hit_applied = true
 		var bonus := maxi(0, get_echo_skill_level(&"rending_dash") - 1)
-		var dmg := maxi(1, roundi(float(attack_damage) * _echo_sword_mult * 1.45 * (1.0 + float(bonus) * 0.20)))
+		var dmg := maxi(1, roundi(float(attack_damage) * _echo_sword_mult * 1.25 * (1.0 + float(bonus) * 0.12)))
 		target.take_damage(dmg)
 	if _echo_dash_time <= 0.0:
 		_echo_active_skill = &""
@@ -1012,6 +1331,173 @@ func _play_animation(animation_name: String) -> void:
 	_animation_sprite.modulate = Color("fff3dc") if _hit_flash > 0.0 else Color.WHITE
 
 
+func _reset_navigation_state() -> void:
+	_nav_path = PackedVector2Array()
+	_nav_waypoint_index = 0
+	_nav_repath_timer = 0.0
+	_nav_last_goal = Vector2.ZERO
+	_stuck_timer = 0.0
+	_stuck_last_position = global_position
+	_unstuck_time = 0.0
+
+
+func _get_parent_room() -> DungeonRoom:
+	if _parent_room != null and is_instance_valid(_parent_room):
+		return _parent_room
+	var cursor: Node = get_parent()
+	while cursor != null:
+		if cursor is DungeonRoom:
+			_parent_room = cursor as DungeonRoom
+			return _parent_room
+		cursor = cursor.get_parent()
+	return null
+
+
+func _get_navigation_clearance() -> float:
+	if is_previous_self:
+		return 20.0
+	if archetype != null and archetype.archetype_id in [&"abyssal_templar", &"soul_reaper"]:
+		return 20.0
+	return 16.0
+
+
+func get_navigation_path() -> PackedVector2Array:
+	return _nav_path
+
+
+func _compute_navigation_velocity(
+	offset: Vector2,
+	distance: float,
+	preferred_distance: float,
+	is_ranged_mode: bool,
+	has_los: bool,
+	delta: float
+) -> Vector2:
+	_nav_repath_timer = maxf(0.0, _nav_repath_timer - delta)
+	_unstuck_time = maxf(0.0, _unstuck_time - delta)
+
+	var desired_dir := Vector2.ZERO
+	var speed_scale := 1.0
+	var room := _get_parent_room()
+
+	if is_ranged_mode and has_los and distance < preferred_distance * 0.58:
+		# Smoothly kite back and slightly laterally when the player rushes a ranged mob
+		var away := (-offset / maxf(distance, 1.0))
+		var kite_target := global_position + away * 120.0 + away.orthogonal() * _flank_sign * 68.0
+		if room != null:
+			kite_target = room.to_global(room.clamp_point_to_playable_area(room.to_local(kite_target), 36.0))
+			if kite_target.distance_to(global_position) < 28.0:
+				var lateral := global_position + away.orthogonal() * _flank_sign * 110.0
+				kite_target = room.to_global(room.clamp_point_to_playable_area(room.to_local(lateral), 36.0))
+		desired_dir = _follow_room_path(kite_target, delta, false)
+		speed_scale = 0.85
+	elif (not has_los) or distance > preferred_distance:
+		# Pathfind around obstacles/corners to reach preferred distance AND establish clear LOS
+		desired_dir = _follow_room_path(target.global_position, delta, not is_ranged_mode and has_los)
+	else:
+		_nav_path = PackedVector2Array()
+		_nav_waypoint_index = 0
+		_stuck_timer = 0.0
+		_stuck_last_position = global_position
+
+	var separation := _compute_separation_vector()
+	if desired_dir.length_squared() > 0.01:
+		# Track progress to prevent mobs from ever wedging on pillars, walls, or teammates
+		_stuck_timer += delta
+		if _stuck_timer >= STUCK_CHECK_INTERVAL:
+			var moved := global_position.distance_to(_stuck_last_position)
+			_stuck_last_position = global_position
+			_stuck_timer = 0.0
+			if moved < STUCK_MIN_PROGRESS:
+				_unstuck_sign = -_unstuck_sign
+				_unstuck_time = 0.36
+				_nav_repath_timer = 0.0
+		if _unstuck_time > 0.0:
+			desired_dir = (desired_dir + desired_dir.orthogonal() * _unstuck_sign * 0.78).normalized()
+		if separation.length_squared() > 0.001:
+			desired_dir = (desired_dir + separation * SEPARATION_WEIGHT).normalized()
+		return desired_dir * movement_speed * speed_scale
+
+	if separation.length_squared() > 0.04:
+		return separation.normalized() * movement_speed * 0.45
+	return Vector2.ZERO
+
+
+func _follow_room_path(goal_world: Vector2, _delta: float, allow_flank: bool) -> Vector2:
+	var room := _get_parent_room()
+	var clearance := _get_navigation_clearance()
+	if room == null:
+		var direct := goal_world - global_position
+		return direct.normalized() if direct.length_squared() > 0.01 else Vector2.ZERO
+
+	if _unstuck_time <= 0.0 and room.has_clear_corridor(global_position, goal_world, clearance):
+		_nav_path = PackedVector2Array()
+		_nav_waypoint_index = 0
+		var to_goal := goal_world - global_position
+		var dist := to_goal.length()
+		if dist <= 1.0:
+			return Vector2.ZERO
+		var dir := to_goal / dist
+		if allow_flank and dist > 92.0 and dist < 340.0:
+			dir = (dir + dir.orthogonal() * _flank_sign * 0.16).normalized()
+		return dir
+
+	var needs_repath := (
+		_nav_path.is_empty()
+		or _nav_waypoint_index >= _nav_path.size()
+		or _nav_repath_timer <= 0.0
+		or _nav_last_goal.distance_squared_to(goal_world) > NAV_GOAL_SHIFT_THRESHOLD_SQ
+	)
+	if needs_repath:
+		_nav_path = room.find_navigation_path(global_position, goal_world, clearance)
+		_nav_waypoint_index = 0
+		_nav_repath_timer = NAV_REPATH_INTERVAL
+		_nav_last_goal = goal_world
+
+	while _nav_waypoint_index < _nav_path.size() - 1:
+		var wp := _nav_path[_nav_waypoint_index]
+		if global_position.distance_to(wp) <= NAV_WAYPOINT_REACH:
+			_nav_waypoint_index += 1
+			continue
+		var next_wp := _nav_path[_nav_waypoint_index + 1]
+		if room.has_clear_corridor(global_position, next_wp, clearance):
+			_nav_waypoint_index += 1
+			continue
+		break
+
+	if _nav_waypoint_index < _nav_path.size():
+		var steer := _nav_path[_nav_waypoint_index] - global_position
+		if steer.length_squared() > 4.0:
+			return steer.normalized()
+
+	var fallback := goal_world - global_position
+	return fallback.normalized() if fallback.length_squared() > 0.01 else Vector2.ZERO
+
+
+func _compute_separation_vector() -> Vector2:
+	if not is_inside_tree():
+		return Vector2.ZERO
+	var push := Vector2.ZERO
+	var radius_sq := SEPARATION_RADIUS * SEPARATION_RADIUS
+	for node in get_tree().get_nodes_in_group("enemies"):
+		if node == self or not is_instance_valid(node) or not (node is Node2D):
+			continue
+		var other := node as Node2D
+		if not other.visible or int(other.get("health")) <= 0:
+			continue
+		var diff := global_position - other.global_position
+		var dist_sq := diff.length_squared()
+		if dist_sq <= 0.001:
+			push += Vector2(_flank_sign, 0.35).normalized()
+		elif dist_sq < radius_sq:
+			var dist := sqrt(dist_sq)
+			var strength := (SEPARATION_RADIUS - dist) / SEPARATION_RADIUS
+			push += (diff / dist) * strength
+	if push.length_squared() > 1.0:
+		push = push.normalized()
+	return push
+
+
 func _pursuit_movement(offset: Vector2, distance: float, preferred_distance: float) -> Vector2:
 	if distance > preferred_distance:
 		return offset.normalized()
@@ -1092,6 +1578,22 @@ func _spawn_custom_projectile(
 func _draw() -> void:
 	if _windup_time > 0.0:
 		draw_arc(Vector2.ZERO, 45.0, -PI * 0.5, PI * 0.8, 24, Color("ffc06e"), 3.0, true)
+	if not is_previous_self and (_mob_skill_windup > 0.0 or _mob_leap_time > 0.0):
+		var local_target := to_local(_mob_skill_target_pos)
+		var progress := 1.0 - (_mob_skill_windup / maxf(_mob_skill_windup_duration, 0.01)) if _mob_skill_windup > 0.0 else 1.0
+		if _mob_skill_active == &"melee_leap":
+			var ring_col := Color(1.0, 0.56, 0.22, 0.45 + progress * 0.45)
+			draw_circle(local_target, MOB_LEAP_IMPACT_RADIUS * (0.35 + progress * 0.65), Color(1.0, 0.42, 0.16, 0.16 + progress * 0.14))
+			draw_arc(local_target, MOB_LEAP_IMPACT_RADIUS, 0.0, TAU, 32, ring_col, 3.0, true)
+			if _mob_skill_windup > 0.0:
+				var mid := local_target * 0.5 + Vector2(0.0, -48.0)
+				draw_line(Vector2.ZERO, mid, Color(1.0, 0.78, 0.42, 0.6), 2.0, true)
+				draw_line(mid, local_target, Color(1.0, 0.78, 0.42, 0.6), 2.0, true)
+		elif _mob_skill_active == &"charged_arrow":
+			var aim_end := _mob_skill_aim_dir * clampf(local_target.length() + 90.0, 200.0, 560.0)
+			var line_col := Color(1.0, 0.28 + progress * 0.45, 0.22, 0.45 + progress * 0.52)
+			draw_line(Vector2.ZERO, aim_end, line_col, 2.0 + progress * 3.5, true)
+			draw_arc(Vector2.ZERO, lerpf(48.0, 18.0, progress), 0.0, TAU, 28, Color(1.0, 0.85, 0.42, 0.85), 2.8, true)
 	if is_previous_self and _echo_skill_windup > 0.0:
 		draw_arc(Vector2.ZERO, 52.0, 0.0, TAU, 32, Color("ff3b6b"), 3.2, true)
 	if is_previous_self and _echo_vfx_ring_time > 0.0 and _echo_vfx_ring_duration > 0.0:
@@ -1107,6 +1609,9 @@ func _draw() -> void:
 	var name_y := -109.0 if is_previous_self else (-106.0 if is_floor10_elite else -81.0)
 	var name_col := Color("ffd99e") if is_floor10_elite else Color("f3e5d7")
 	draw_string(font, Vector2(-72, name_y), name_text, HORIZONTAL_ALIGNMENT_CENTER, 144, 10, name_col)
+	if not is_previous_self and _mob_skill_windup > 0.0:
+		var skill_caption := "LEAP" if _mob_skill_active == &"melee_leap" else "CHARGED SHOT"
+		draw_string(font, Vector2(-72, name_y - 14.0), skill_caption, HORIZONTAL_ALIGNMENT_CENTER, 144, 10, Color("ffae52"))
 	if is_previous_self and _echo_banner_time > 0.0 and not _echo_banner_text.is_empty():
 		var banner_col := Color("ff6c8e")
 		banner_col.a = clampf(_echo_banner_time / 0.35, 0.0, 1.0)

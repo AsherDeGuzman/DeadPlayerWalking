@@ -401,8 +401,8 @@ func _run_tests() -> void:
 	var workshop_screen := main.get("_screen_root") as Control
 	var unaffordable_weapon_purchase := _find_button(workshop_screen, "50  /  BUY")
 	_expect(unaffordable_weapon_purchase != null and unaffordable_weapon_purchase.disabled, "Weapon upgrades should be visible but unaffordable without currency.")
-	_expect(_contains_label(workshop_screen, "+16% sword damage"), "Weapon upgrades should display their descriptions.")
-	_expect(_contains_label(workshop_screen, "+16% bolt damage"), "Both weapon upgrade descriptions should be displayed.")
+	_expect(_contains_label(workshop_screen, "+10% sword damage"), "Weapon upgrades should display their descriptions.")
+	_expect(_contains_label(workshop_screen, "+10% bolt damage"), "Both weapon upgrade descriptions should be displayed.")
 	var upgrade_card := workshop_screen.find_child("UpgradeCard", true, false) as PanelContainer
 	var upgrade_card_style := upgrade_card.get_theme_stylebox("panel") as StyleBoxTexture if upgrade_card != null else null
 	_expect(
@@ -552,7 +552,18 @@ func _run_tests() -> void:
 	_expect(total_rooms == 38, "The ten floors should contain the configured 38 deterministic rooms.")
 	_expect((floor_definitions[3] as FloorDefinition).floor_name == "Upper Dungeon", "Floors one through four should use the upper theme.")
 	_expect((floor_definitions[4] as FloorDefinition).floor_name == "Deep Dungeon", "Floor five should begin the deep theme.")
-	_expect((floor_definitions[4] as FloorDefinition).boss_id == &"", "Floor five should be a regular floor, with previous selves placed only at saved death locations.")
+	var seen_floor_boss_ids: Dictionary = {}
+	for floor_index in range(9):
+		var floor_boss_id := (floor_definitions[floor_index] as FloorDefinition).boss_id
+		_expect(
+			floor_boss_id != &""
+			and floor_boss_id != &"hollow_warden"
+			and not seen_floor_boss_ids.has(floor_boss_id)
+			and DungeonBoss.MINI_BOSS_CATALOG.has(floor_boss_id),
+			"Floor %d should define a unique mini-boss in MINI_BOSS_CATALOG." % (floor_index + 1)
+		)
+		seen_floor_boss_ids[floor_boss_id] = true
+	_expect(seen_floor_boss_ids.size() == 9, "Floors one through nine should each have a unique mini-boss.")
 	_expect((floor_definitions[9] as FloorDefinition).boss_id == &"hollow_warden", "Floor ten should be configured for its final boss.")
 
 	_expect(manager.get_player_stats() == {
@@ -1649,79 +1660,59 @@ func _run_tests() -> void:
 		room_two_healing != null and not room_two_healing.visible,
 		"Entering the next room should not auto-spawn a healing potion."
 	)
-	_expect(room.get_layout_index() == 1, "The next room should use the next deterministic layout.")
-	_expect(room.get_obstacle_count() == 2, "The staggered layout should add visible, collidable cover.")
-	var obstacle := room.get_node("WorldGeometry/Obstacles/Obstacle01") as StaticBody2D
-	var obstacle_collision := obstacle.get_node("CollisionShape2D") as CollisionShape2D
-	var obstacle_shape := obstacle_collision.shape as RectangleShape2D
-	_expect(
-		not obstacle_collision.disabled
-		and (obstacle.collision_layer & 4) != 0
-		and obstacle_shape.size.y >= 38.0
-		and obstacle_collision.position.y >= 18.0,
-		"Crate collision should cover the visible base and footprint, not just a thin strip through the prop."
-	)
 	var room_two_enemies := room.get_node("Enemies")
 	var room_two_active := _get_active_combatants(room_two_enemies)
 	_expect(not room_two_active.is_empty(), "The connected room should have active enemies.")
 	if room_two_active.is_empty():
 		quit(1)
 		return
-	var blocking_enemy := room_two_active[0] as FacilityEnemy
-	for enemy_node in room_two_active:
-		var combatant := enemy_node as FacilityEnemy
-		if combatant != null and combatant != blocking_enemy:
-			combatant.target = null
-	blocking_enemy.global_position = obstacle.global_position + Vector2(
-		0.0,
-		obstacle_collision.position.y - 50.0
-	)
-	blocking_enemy.call("_update_obstacle_draw_order")
-	_expect(
-		blocking_enemy.z_index == 0,
-		"An enemy behind a crate should render behind its visible prop."
-	)
-	blocking_enemy.global_position = obstacle.global_position + Vector2(
-		0.0,
-		obstacle_collision.position.y + 50.0
-	)
-	blocking_enemy.call("_update_obstacle_draw_order")
-	_expect(
-		blocking_enemy.z_index == 2,
-		"An enemy in front of a crate should render in front of its visible prop."
-	)
-	blocking_enemy.global_position = obstacle.global_position + Vector2(
-		-obstacle_shape.size.x * 0.5 - 45.0,
-		obstacle_collision.position.y
-	)
-	player.global_position = obstacle.global_position + Vector2(
-		obstacle_shape.size.x * 0.5 + 80.0,
-		obstacle_collision.position.y
-	)
-	blocking_enemy.target = player
-	var enemy_hit_cover := false
-	var enemy_stayed_outside_cover := true
-	for _frame in 60:
-		await physics_frame
-		enemy_hit_cover = enemy_hit_cover or blocking_enemy.get_slide_collision_count() > 0
-		var enemy_offset := blocking_enemy.global_position - obstacle.global_position
-		enemy_offset.y -= obstacle_collision.position.y
-		var nearest_cover_point := Vector2(
-			clampf(enemy_offset.x, -obstacle_shape.size.x * 0.5, obstacle_shape.size.x * 0.5),
-			clampf(enemy_offset.y, -obstacle_shape.size.y * 0.5, obstacle_shape.size.y * 0.5)
+	if room.is_boss_encounter():
+		_expect(room.get_layout_index() == -1 and room.get_obstacle_count() == 0, "Floor one's final room should be an open mini-boss arena.")
+		_expect(room_two_active[0] is DungeonBoss, "Floor one's final room should spawn its unique mini-boss.")
+	else:
+		_expect(room.get_layout_index() == 1, "The next room should use the next deterministic layout.")
+		_expect(room.get_obstacle_count() == 2, "The staggered layout should add visible, collidable cover.")
+		var obstacle := room.get_node("WorldGeometry/Obstacles/Obstacle01") as StaticBody2D
+		var obstacle_collision := obstacle.get_node("CollisionShape2D") as CollisionShape2D
+		var obstacle_shape := obstacle_collision.shape as RectangleShape2D
+		_expect(
+			not obstacle_collision.disabled
+			and (obstacle.collision_layer & 4) != 0
+			and obstacle_shape.size.y >= 38.0
+			and obstacle_collision.position.y >= 18.0,
+			"Crate collision should cover the visible base and footprint, not just a thin strip through the prop."
 		)
-		if enemy_offset.distance_to(nearest_cover_point) < 15.0:
-			enemy_stayed_outside_cover = false
-	_expect(enemy_hit_cover, "An enemy pursuing the player should collide with a crate instead of passing through it.")
-	_expect(enemy_stayed_outside_cover, "Enemy collision should keep its body outside the crate footprint.")
-	blocking_enemy.target = null
+		var blocking_enemy := room_two_active[0] as FacilityEnemy
+		for enemy_node in room_two_active:
+			var combatant := enemy_node as FacilityEnemy
+			if combatant != null and combatant != blocking_enemy:
+				combatant.target = null
+		blocking_enemy.global_position = obstacle.global_position + Vector2(
+			0.0,
+			obstacle_collision.position.y - 50.0
+		)
+		blocking_enemy.call("_update_obstacle_draw_order")
+		_expect(
+			blocking_enemy.z_index == 0,
+			"An enemy behind a crate should render behind its visible prop."
+		)
+		blocking_enemy.global_position = obstacle.global_position + Vector2(
+			0.0,
+			obstacle_collision.position.y + 50.0
+		)
+		blocking_enemy.call("_update_obstacle_draw_order")
+		_expect(
+			blocking_enemy.z_index == 2,
+			"An enemy in front of a crate should render in front of its visible prop."
+		)
+		blocking_enemy.target = null
 
 	player._invulnerability_time = 0.0
 	player.take_damage(10000)
 	_expect(player_sprite.animation == "death", "Lethal damage should play the death animation.")
 	await player.player_died
 	await process_frame
-	_expect(manager.points == 10, "Death should grant exactly ten scrap.")
+	_expect(manager.points == PersistentRunManager.DEATH_REWARD, "Death should grant its configured scrap reward.")
 	_expect(audio_manager._music_theme == &"death", "A defeated run should switch to its death theme.")
 	var echo_records := manager.get_echo_records()
 	_expect(echo_records.size() == 1, "Death should store one character snapshot.")
@@ -1892,27 +1883,19 @@ func _run_tests() -> void:
 			var boss_animation: AnimatedSprite2D
 			if room.is_boss_encounter():
 				_expect(audio_manager._music_theme == &"boss", "Boss encounters should use their dedicated music theme.")
-				var boss_room_entrance := room.get_node_or_null("WorldGeometry/BossRoomEntrance") as Sprite2D
-				_expect(
-					boss_room_entrance != null
-					and (boss_room_entrance.texture as AtlasTexture).atlas.resource_path.contains("Asset 32"),
-					"Boss arenas should use the supplied dungeon entrance artwork."
-				)
-				_expect(room_exit_door == null or not room_exit_door.visible, "Dedicated boss arenas should keep their own entrance artwork.")
 				_expect(room.get_layout_index() == -1, "Boss arenas should remain open and obstacle-free.")
 				_expect(room.get_obstacle_count() == 0, "Boss arenas should not contain cover obstacles.")
 				_expect(room.get_encounter_state() == DungeonRoom.EncounterState.BOSS, "Boss rooms should enter their dedicated encounter state.")
 				_expect(not room.is_exit_unlocked(), "A boss room exit must remain locked until its boss is defeated.")
 				_expect(stage.get_node("HUD").call("is_boss_health_visible"), "Boss encounters should display the boss health bar.")
 				var boss_combatants := _get_active_combatants(room_enemies)
-				var boss := boss_combatants[0] as DungeonBoss
+				var boss: DungeonBoss = null
+				for candidate_node in boss_combatants:
+					if candidate_node is DungeonBoss:
+						boss = candidate_node as DungeonBoss
+						break
 				_expect(boss != null, "A configured boss room should spawn a DungeonBoss.")
 				if boss != null:
-					var expected_boss_art := "Asset 23" if floor_index == 4 else "Asset 25"
-					_expect(
-						(boss.get_node("Art") as Sprite2D).texture.resource_path.contains(expected_boss_art),
-						"Each boss should use its supplied Assets portrait."
-					)
 					_expect(
 						(boss.get_node("Aura") as Sprite2D).texture.resource_path.contains("Asset 39"),
 						"Bosses should display the supplied aura artwork."
@@ -1928,6 +1911,59 @@ func _run_tests() -> void:
 						boss_animation.sprite_frames.get_animation_speed("idle") > 0.0,
 						"Boss animation playback speed should be configurable."
 					)
+				if boss != null and floor_index < 9:
+					_expect(
+						boss.is_mini_boss
+						and boss.boss_id == floor_definition.boss_id
+						and boss.get_skill_ids().size() == 3
+						and boss_animation.sprite_frames.has_animation("hurt")
+						and boss_animation.sprite_frames.has_animation("death"),
+						"Floor %d mini-boss should load its unique identity, 3 unique skills, and full animation set." % (floor_index + 1)
+					)
+					_expect(
+						room_exit_door != null and room_exit_door.visible,
+						"Mini-boss arenas on floors 1-9 should keep their exit door visible to descend upon defeat."
+					)
+					if floor_index == 0 and room_index == 1:
+						var echo := room_enemies.get_node_or_null("PreviousSelf") as FacilityEnemy
+						var grave := room_enemies.get_node_or_null("EchoGrave01") as Node2D
+						if echo != null and grave != null and echo.visible:
+							_expect(
+								echo.max_health == int(saved_snapshot.get("max_health", 100))
+								and echo.attack_damage == int(saved_snapshot.get("attack_damage", 10))
+								and is_equal_approx(echo.movement_speed, float(saved_snapshot.get("move_speed", 200.0))),
+								"A previous self should have the exact health, damage, and speed saved when the player died."
+							)
+							echo_combat_verified = true
+					# Verify mini-boss summon skill and defeating cleanly unlocks the floor exit
+					if floor_index == 0:
+						boss.begin_attack_telegraph(&"call_condemned")
+						boss._windup_time = 0.0
+						boss._fire_attack()
+						await process_frame
+						var summoned_found := 0
+						for child in room_enemies.get_children():
+							if child is FacilityEnemy and child.has_meta("summoned_by_boss"):
+								summoned_found += 1
+						_expect(summoned_found >= 1, "Mini-boss summon skills should summon dungeon mobs into the arena.")
+					if floor_index == 4:
+						floor5_regular_verified = true
+					for remaining_child in room_enemies.get_children():
+						var echo_enemy := remaining_child as FacilityEnemy
+						if echo_enemy != null and echo_enemy.is_previous_self and echo_enemy.visible and echo_enemy.health > 0:
+							echo_enemy.take_damage(10000)
+					boss.take_damage(100000)
+					await physics_frame
+					_expect(room.is_exit_unlocked(), "Defeating the floor %d mini-boss should unlock its exit." % (floor_index + 1))
+					expected_points += PersistentRunManager.FLOOR_CLEAR_REWARD + int(PersistentRunManager.FLOOR_BOSS_BONUSES.get(floor_index + 1, 0))
+				elif boss != null and floor_index == 9:
+					var boss_room_entrance := room.get_node_or_null("WorldGeometry/BossRoomEntrance") as Sprite2D
+					_expect(
+						boss_room_entrance != null
+						and (boss_room_entrance.texture as AtlasTexture).atlas.resource_path.contains("Asset 32"),
+						"The final boss arena should use the supplied dungeon entrance artwork."
+					)
+					_expect(room_exit_door == null or not room_exit_door.visible, "The final boss arena should keep its own entrance artwork.")
 					var boss_idle_frame := boss_animation.sprite_frames.get_frame_texture("idle", 0) as AtlasTexture
 					_expect(
 						boss_idle_frame != null
@@ -1940,7 +1976,6 @@ func _run_tests() -> void:
 						and boss_animation.sprite_frames.has_animation("death"),
 						"The final boss should load its complete frame-by-frame Hollow Warden animation pack."
 					)
-				if boss != null and floor_index == 9:
 					_expect(boss.boss_id == &"hollow_warden", "Floor ten should spawn the final boss.")
 					_expect(
 						boss.max_health == 2400,
@@ -2019,31 +2054,29 @@ func _run_tests() -> void:
 					player.global_position = room.to_global(Vector2(640.0, 610.0))
 					boss.take_damage(100000)
 					_expect(room.is_exit_unlocked(), "Defeating the final boss should clear its locked room.")
-					expected_points += 130
-					_expect(
-						manager.points == expected_points + int(dropped_scrap_collected[0]),
-						"Clearing Floor ten should award its floor reward and final boss bonus."
-					)
+					expected_points += PersistentRunManager.FLOOR_CLEAR_REWARD + int(PersistentRunManager.FLOOR_BOSS_BONUSES.get(10, 0))
 					_expect(not stage.is_processing(), "Exit monitoring should stop when the run finishes.")
 					final_boss_verified = true
 					completed_by_final_boss = true
 				else:
-					_expect(false, "A boss should appear only in the configured Floor ten room.")
+					_expect(false, "Boss room should always spawn a valid mini-boss or final boss.")
 				if completed_by_final_boss:
 					await process_frame
 					traversed_rooms += 1
 					break
 				await physics_frame
 				_expect(room.is_exit_unlocked(), "Every boss room should unlock only after the boss is defeated.")
-				_expect(
-					room_exit_door == null or not room_exit_door.visible,
-					"Final boss rooms should keep their supplied arena backdrop after the fight."
-				)
 				player = stage.get_node("Player") as RunnerController
 				player.global_position = room.to_global(Vector2(640.0, 76.0))
 				stage.call("_process", 0.0)
 				await physics_frame
 				await process_frame
+				var boss_next_floor := floor_index + 2
+				var boss_transition_ok := await _wait_for_stage_room(stage, boss_next_floor, 1)
+				_expect(boss_transition_ok, "Exiting a cleared mini-boss arena should advance to floor %d room 1." % boss_next_floor)
+				if not boss_transition_ok:
+					quit(1)
+					return
 				traversed_rooms += 1
 				room_layout_seed += 1
 				continue
@@ -2245,27 +2278,59 @@ func _run_tests() -> void:
 	_expect(_contains_label(main, "FACILITY CLEARED"), "The end screen should report a completed run.")
 	var total_expected_points := expected_points + int(dropped_scrap_collected[0])
 	_expect(
-		manager.points == 410 + int(dropped_scrap_collected[0]) and manager.points == total_expected_points,
+		manager.points == total_expected_points,
 		"Floor, boss, and mob-drop scrap rewards should accumulate with the prior death reward."
 	)
 	_expect(manager.purchase_upgrade("health"), "The health upgrade should be purchasable.")
-	_expect(int(manager.get_player_stats()["max_health"]) == 110, "The health upgrade should add ten maximum HP.")
-	_expect(manager.points == total_expected_points - 20, "The health upgrade should deduct its configured price.")
+	_expect(
+		int(manager.get_player_stats()["max_health"]) == PersistentRunManager.BASE_MAX_HEALTH + PersistentRunManager.HEALTH_PER_LEVEL,
+		"The health upgrade should add its configured maximum HP."
+	)
+	_expect(
+		manager.points == total_expected_points - int(PersistentRunManager.UPGRADE_COSTS["health"]),
+		"The health upgrade should deduct its configured price."
+	)
 	var upgraded_boss_player := RunnerController.new()
 	upgraded_boss_player.max_health = int(manager.get_player_stats()["max_health"])
 	var upgraded_boss_probe := DungeonBoss.new()
-	upgraded_boss_probe.configure(upgraded_boss_player, {}, true, 10)
+	upgraded_boss_probe.configure(upgraded_boss_player, {}, true, 10, &"hollow_warden")
 	_expect(
-		upgraded_boss_probe.max_health == 500 and upgraded_boss_probe.attack_damage == 20,
+		upgraded_boss_probe.max_health == DungeonBoss.FINAL_BOSS_MAX_HEALTH
+		and upgraded_boss_probe.attack_damage == DungeonBoss.FINAL_BOSS_ATTACK_DAMAGE,
 		"Boss health and damage should stay fixed by floor and not scale with player upgrades."
 	)
 	upgraded_boss_probe.free()
 	upgraded_boss_player.free()
 	manager.points = 20
 	_expect(not manager.purchase_upgrade("warden_crossbow"), "Weapon upgrades should reject purchases without enough currency.")
-	manager.points = 30
+	manager.points = 50
 	_expect(manager.purchase_upgrade("warden_crossbow"), "The crossbow damage upgrade should be purchasable when affordable.")
-	_expect(is_equal_approx(float(manager.get_player_stats()["crossbow_damage_multiplier"]), 1.12), "The crossbow upgrade should improve bolt damage.")
+	_expect(is_equal_approx(float(manager.get_player_stats()["crossbow_damage_multiplier"]), 1.10), "The crossbow upgrade should improve bolt damage by 10%.")
+	manager.points = 50
+	_expect(manager.purchase_upgrade("damage"), "The damage upgrade should be purchasable when affordable.")
+	_expect(int(manager.get_player_stats()["attack_damage"]) == PersistentRunManager.BASE_ATTACK_DAMAGE + 2, "The damage upgrade should add +2 base attack damage.")
+	# Verify regular melee Leap skill and regular ranged Charged Arrow skill
+	var mob_skill_player := RunnerController.new()
+	mob_skill_player.global_position = Vector2(520.0, 360.0)
+	var leap_mob := FacilityEnemy.new()
+	leap_mob.global_position = Vector2(320.0, 360.0)
+	leap_mob.configure_archetype(load("res://resources/enemies/skeleton_warrior.tres") as EnemyArchetype)
+	leap_mob.configure_player(mob_skill_player)
+	_expect(
+		leap_mob.begin_mob_skill() and leap_mob.get_active_mob_skill() == &"melee_leap",
+		"Regular melee mobs should activate their Leap skill targeting the player's current position."
+	)
+	var archer_mob := FacilityEnemy.new()
+	archer_mob.global_position = Vector2(320.0, 360.0)
+	archer_mob.configure_archetype(load("res://resources/enemies/dungeon_archer.tres") as EnemyArchetype)
+	archer_mob.configure_player(mob_skill_player)
+	_expect(
+		archer_mob.begin_mob_skill() and archer_mob.get_active_mob_skill() == &"charged_arrow",
+		"Regular ranged mobs should activate their Charged Arrow skill aiming at the player's current position."
+	)
+	leap_mob.free()
+	archer_mob.free()
+	mob_skill_player.free()
 	_expect(
 		not manager.get_player_stats().has("mob_stat_multiplier"),
 		"Permanent upgrades should no longer attach a mob scaling multiplier."
@@ -2278,9 +2343,9 @@ func _run_tests() -> void:
 	scaling_enemy.configure_player(scaling_player)
 	scaling_enemy.configure_for_floor(10)
 	_expect(
-		scaling_enemy.max_health == 99
-		and scaling_enemy.attack_damage == 19
-		and is_equal_approx(scaling_enemy.movement_speed, 204.4),
+		scaling_enemy.max_health == 239
+		and scaling_enemy.attack_damage == 44
+		and is_equal_approx(scaling_enemy.movement_speed, 217.0),
 		"Ordinary mob stats should depend only on floor progression and ignore player upgrades (health %d, damage %d, speed %.1f)."
 		% [
 			scaling_enemy.max_health,

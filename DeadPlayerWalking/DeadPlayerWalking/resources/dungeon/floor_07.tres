@@ -9,4 +9,5 @@ floor_name = "Corrupted Depths"
 room_count = 4
 base_enemy_count = 10
 healing_room_index = 1
+boss_id = &"crimson_archon"
 theme_color = Color(0.2, 0.145098, 0.180392, 1)

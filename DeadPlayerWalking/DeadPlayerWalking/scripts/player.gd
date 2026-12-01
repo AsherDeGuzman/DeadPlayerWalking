@@ -210,14 +210,25 @@ const SKILL_SPRITE_BASE_SCALE := Vector2(0.305, 0.305)
 const GROUND_IMPACT_RADIUS := 190.0
 const SKILL_COOLDOWN_KEYS := [&"dungeon_edge", &"warden_crossbow"]
 
-var max_health: int = 60
-var health: int = 60
-var attack_damage: int = 5
-var movement_speed: float = 185.0
+var max_health: int = 75
+var health: int = 75
+var attack_damage: int = 8
+var movement_speed: float = 200.0
+var player_class: String = "swordsman"
+var damage_reduction: float = 0.10
+var equipped_skills: Array[String] = ["", "", ""]
 var potion_count := 0
 var _sword_damage_multiplier := 1.0
 var _crossbow_damage_multiplier := 1.0
 var _skill_upgrade_levels: Dictionary = {}
+var _slot_cooldowns: Array[float] = [0.0, 0.0, 0.0]
+var _slot_max_cooldowns: Array[float] = [1.0, 1.0, 1.0]
+var _shield_points: int = 0
+var _shield_time: float = 0.0
+var _warcry_buff_time: float = 0.0
+var _active_class_skill_timer: float = 0.0
+static var _class_vfx_cache: Dictionary = {}
+static var _additive_vfx_material: CanvasItemMaterial
 var _audio_manager: GameAudioManager
 var touch_controls: Node
 var controls_enabled: bool = true
@@ -354,18 +365,40 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_action_animation = &""
 	_animated_sprite.rotation = 0.0
 	_animated_sprite.position = Vector2(0.0, -35.0)
-	_animated_sprite.visible = true
-	_directional_sprite.visible = false
+	_animated_sprite.scale = Vector2(0.165, 0.165)
+	_animated_sprite.visible = false
+	_directional_sprite.position = Vector2(0.0, -29.0)
+	_directional_sprite.scale = Vector2(1.15, 1.15)
+	_directional_sprite.visible = true
 	_animated_sprite.play("idle")
 	_directional_sprite.play("idle_down")
-	max_health = maxi(1, int(stats.get("max_health", 60)))
+	player_class = ClassSkillCatalog.normalize_class(str(stats.get("player_class", "swordsman")))
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	max_health = maxi(1, int(stats.get("max_health", int(cdef["base_health"]))))
 	health = max_health
-	attack_damage = maxi(1, int(stats.get("attack_damage", 5)))
-	movement_speed = clampf(float(stats.get("move_speed", 185.0)), 80.0, 400.0)
-	_sword_damage_multiplier = clampf(float(stats.get("sword_damage_multiplier", 1.0)), 1.0, 3.0)
-	_crossbow_damage_multiplier = clampf(float(stats.get("crossbow_damage_multiplier", 1.0)), 1.0, 3.0)
-	var raw_skill_upgrades: Variant = stats.get("skill_upgrades", {})
+	attack_damage = maxi(1, int(stats.get("attack_damage", int(cdef["base_damage"]))))
+	movement_speed = clampf(float(stats.get("move_speed", float(cdef["base_speed"]))), 80.0, 400.0)
+	damage_reduction = clampf(float(stats.get("damage_reduction", float(cdef.get("damage_reduction", 0.0)))), 0.0, 0.65)
+	var wmult := clampf(float(stats.get("weapon_damage_multiplier", stats.get("sword_damage_multiplier", 1.0))), 1.0, 3.0)
+	_sword_damage_multiplier = wmult
+	_crossbow_damage_multiplier = wmult
+	var raw_skill_upgrades: Variant = stats.get("skill_levels", stats.get("skill_upgrades", {}))
 	_skill_upgrade_levels = (raw_skill_upgrades as Dictionary).duplicate(true) if typeof(raw_skill_upgrades) == TYPE_DICTIONARY else {}
+	equipped_skills = ["", "", ""]
+	var raw_equipped: Variant = stats.get("equipped_skills", ["", "", ""])
+	if typeof(raw_equipped) == TYPE_ARRAY:
+		for i in range(mini(3, (raw_equipped as Array).size())):
+			equipped_skills[i] = str((raw_equipped as Array)[i])
+	_slot_cooldowns = [0.0, 0.0, 0.0]
+	_slot_max_cooldowns = [1.0, 1.0, 1.0]
+	for i in range(3):
+		if not equipped_skills[i].is_empty():
+			var sdef := ClassSkillCatalog.get_skill_def(equipped_skills[i])
+			_slot_max_cooldowns[i] = maxf(0.5, float(sdef.get("cooldown", 4.0)))
+	_shield_points = 0
+	_shield_time = 0.0
+	_warcry_buff_time = 0.0
+	_active_class_skill_timer = 0.0
 	touch_controls = controls
 	_dodge_time = 0.0
 	_dodge_cooldown = 0.0
@@ -374,7 +407,7 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	controls_enabled = true
 	potion_count = 0
 	potion_count_changed.emit(potion_count)
-	_active_weapon_index = 0
+	_active_weapon_index = 1 if bool(cdef.get("is_ranged", false)) else 0
 	_skill_cooldowns = {
 		&"dungeon_edge": [0.0, 0.0, 0.0],
 		&"warden_crossbow": [0.0, 0.0, 0.0],
@@ -385,6 +418,7 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_update_reload_indicator()
 	_update_equipped_sprites()
 	health_changed.emit(health, max_health)
+	weapon_changed.emit(get_current_weapon_name(), get_current_weapon_id())
 	_emit_skill_state()
 
 
@@ -397,8 +431,13 @@ func set_controls_enabled(enabled: bool) -> void:
 		queue_redraw()
 
 
+func is_ranged_class() -> bool:
+	return bool(ClassSkillCatalog.get_class_def(player_class).get("is_ranged", false))
+
+
 func request_attack() -> void:
 	var weapon := _current_weapon()
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
 	if (
 		not controls_enabled
 		or not is_alive
@@ -407,39 +446,31 @@ func request_attack() -> void:
 	):
 		return
 
-	if weapon.projectile_scene != null:
-		var aim_target := _get_ranged_target(weapon.projectile_range)
-		if aim_target != null:
-			_facing = (aim_target.global_position - global_position).normalized()
-			if _facing.length_squared() < 0.01:
-				_facing = Vector2.DOWN
-		_update_facing_direction()
+	var atk_range := float(cdef.get("attack_range", weapon.projectile_range if is_ranged_class() else 120.0))
+	var aim_target := _get_auto_aim_target(atk_range, is_ranged_class())
+	if aim_target != null:
+		var to_target := aim_target.global_position - global_position
+		if to_target.length_squared() > 0.01:
+			_facing = to_target.normalized()
+	_update_facing_direction()
 	if not _play_action_animation(weapon.attack_animation):
 		return
 
-	if weapon.projectile_scene == null:
-		_weapon_cooldowns[weapon.weapon_id] = weapon.cooldown
+	var class_cd := float(cdef.get("attack_cooldown", weapon.cooldown))
+	if not is_ranged_class():
+		_weapon_cooldowns[weapon.weapon_id] = class_cd
 		_start_melee_attack(weapon)
 	else:
 		_fire_projectile(weapon)
-		_weapon_cooldowns[weapon.weapon_id] = maxf(
-			weapon.cooldown,
-			CROSSBOW_RELOAD_DURATION
-		)
+		_weapon_cooldowns[weapon.weapon_id] = class_cd
 		_update_reload_indicator()
 	attack_performed.emit()
 	queue_redraw()
 
+
 func switch_weapon() -> void:
-	if not controls_enabled or not is_alive or not _active_skill_id.is_empty():
-		return
-	_end_melee_attack()
-	_active_weapon_index = (_active_weapon_index + 1) % WEAPON_CONFIGS.size()
-	_update_equipped_sprites()
-	var weapon := _current_weapon()
-	_audio_manager.play_sfx("weapon_switch")
-	weapon_changed.emit(weapon.display_name, weapon.weapon_id)
-	_emit_skill_state()
+	# Weapon switching is disabled: each player is locked to their chosen class weapon.
+	return
 
 
 static func get_skill_definitions(weapon_id: StringName) -> Array[Dictionary]:
@@ -451,54 +482,323 @@ static func get_skill_definitions(weapon_id: StringName) -> Array[Dictionary]:
 
 
 func activate_skill(skill_index: int) -> bool:
-	var weapon_id := _current_weapon().weapon_id
-	var definitions := get_skill_definitions(weapon_id)
 	if (
 		not controls_enabled
 		or not is_alive
 		or not _active_skill_id.is_empty()
-		or _melee_windup_time > 0.0
-		or _melee_window_open
 		or _dodge_time > 0.0
 		or skill_index < 0
-		or skill_index >= definitions.size()
+		or skill_index >= ClassSkillCatalog.EQUIP_SLOT_COUNT
 	):
 		return false
-	var cooldowns: Array = _skill_cooldowns[weapon_id]
-	if float(cooldowns[skill_index]) > 0.0:
+	if float(_slot_cooldowns[skill_index]) > 0.0:
 		return false
+	var sid := equipped_skills[skill_index] if skill_index < equipped_skills.size() else ""
+	if sid.is_empty():
+		return false
+	var sdef := ClassSkillCatalog.get_skill_def(sid)
+	if sdef.is_empty():
+		return false
+	var lv := maxi(1, int(_skill_upgrade_levels.get(sid, 0)))
+	if int(_skill_upgrade_levels.get(sid, 0)) <= 0:
+		return false
+	_end_melee_attack()
 
-	var definition: Dictionary = definitions[skill_index]
-	if not is_skill_unlocked(definition["id"]):
-		return false
-	_active_skill_id = definition["id"]
-	if _active_skill_id in [&"rending_dash", &"phantom_vault", &"spinning_blade"]:
-		_active_skill_aim_direction = _get_skill_aim_direction(get_global_mouse_position())
-		_facing = _active_skill_aim_direction
-		_update_facing_direction()
+	var base_cd := maxf(0.8, float(sdef.get("cooldown", 4.5)))
+	var eff_cd := maxf(1.0, base_cd * (1.0 - float(lv - 1) * 0.05))
+	_slot_cooldowns[skill_index] = eff_cd
+	_slot_max_cooldowns[skill_index] = eff_cd
+
+	var shape := str(sdef.get("shape", "cleave_arc"))
+	if shape == "dash_slash" or shape == "dash_back_volley":
+		_active_skill_aim_direction = _get_movement_aim_direction()
 	else:
-		_active_skill_aim_direction = _facing.normalized()
-	_active_skill_effect_frames.clear()
-	cooldowns[skill_index] = _effective_skill_cooldown(definition)
-	_skill_cooldowns[weapon_id] = cooldowns
-	if weapon_id == &"warden_crossbow" and _active_skill_id == &"shadow_shot":
-		var aim_target := _get_ranged_target(_current_weapon().projectile_range * 1.4)
-		if aim_target != null:
-			_facing = (aim_target.global_position - global_position).normalized()
-			_active_skill_aim_direction = _facing
-			_update_facing_direction()
-	if _active_skill_id == &"rending_dash":
-		_start_skill_dash(_active_skill_aim_direction, RENDING_DASH_SPEED, RENDING_DASH_DURATION, RENDING_DASH_INVULN)
-		_play_directional_skill_vfx("rending_dash", _active_skill_aim_direction, Vector2(0.86, 0.86))
-	elif _active_skill_id == &"phantom_vault":
-		_start_skill_dash(_active_skill_aim_direction, PHANTOM_VAULT_SPEED, PHANTOM_VAULT_DURATION, PHANTOM_VAULT_INVULN)
-		_play_directional_skill_vfx("phantom_vault", _active_skill_aim_direction, Vector2(0.86, 0.86))
-	_play_skill_animation(_active_skill_id)
-	var activation_sound := _get_skill_sound(_active_skill_id)
-	if not activation_sound.is_empty():
-		_audio_manager.play_sfx(activation_sound)
+		var auto_range := maxf(460.0, float(sdef.get("radius", 220.0)) * 2.2)
+		_active_skill_aim_direction = _get_auto_aim_direction(auto_range, shape in ["projectile_pierce", "projectile_volley"])
+	_facing = _active_skill_aim_direction
+	_update_facing_direction()
+
+	_execute_class_skill(sid, sdef, lv)
 	_emit_skill_state()
 	return true
+
+
+func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
+	var shape := str(sdef.get("shape", "cleave_arc"))
+	var base_mult := float(sdef.get("damage_mult", 1.5))
+	var rank_mult := 1.0 + float(lv - 1) * 0.12
+	var buff_mult := 1.35 if _warcry_buff_time > 0.0 else 1.0
+	var dmg := maxi(1, roundi(float(attack_damage) * _sword_damage_multiplier * base_mult * rank_mult * buff_mult))
+	var radius := float(sdef.get("radius", 150.0)) + float(lv - 1) * 8.0
+	var stun := float(sdef.get("stun", 0.0))
+	if stun > 0.0:
+		stun += float(lv - 1) * 0.08
+	var count := int(sdef.get("count", 1))
+	var c1: Color = sdef.get("color", Color("ff4c64"))
+	var c2: Color = sdef.get("secondary", Color("ffe0a8"))
+	var aim := _active_skill_aim_direction
+
+	_play_action_animation(&"ranged_attack" if is_ranged_class() else &"melee_attack")
+	_spawn_pickup_floating_text(str(sdef.get("name", "")), c2)
+
+	match shape:
+		"dash_slash":
+			_start_skill_dash(aim, 880.0, 0.25, 0.24)
+			_spawn_class_skill_vfx(sid, global_position + aim * 58.0, aim.angle(), Vector2.ONE * 1.08)
+			_damage_enemies_in_radius(global_position + aim * 68.0, radius, dmg, stun, 210.0)
+			_audio_manager.play_sfx("skill_rending_dash")
+		"dash_back_volley":
+			var move_dir := _movement_input()
+			var dash_dir := move_dir.normalized() if move_dir.length_squared() > 0.01 else -_get_auto_aim_direction(520.0, true)
+			var volley_dir := _get_auto_aim_direction(520.0, true)
+			_start_skill_dash(dash_dir, 820.0, 0.24, 0.26)
+			_spawn_class_skill_vfx(sid, global_position + volley_dir * 36.0, volley_dir.angle(), Vector2.ONE * 0.96)
+			_fire_class_volley(volley_dir, maxi(3, count), dmg, 740.0, 480.0, c1, c2, 0.22)
+			_audio_manager.play_sfx("skill_phantom_vault")
+		"cleave_arc":
+			_spawn_class_skill_vfx(sid, global_position + aim * 54.0, aim.angle(), Vector2.ONE * (radius / 110.0))
+			_damage_enemies_in_cone(global_position, aim, radius, PI * 0.62, dmg, stun, 180.0)
+			_audio_manager.play_sfx("attack")
+		"cone_blast":
+			_spawn_class_skill_vfx(sid, global_position + aim * 66.0, aim.angle(), Vector2.ONE * (radius / 115.0))
+			_damage_enemies_in_cone(global_position, aim, radius, PI * 0.42, dmg, stun, 150.0)
+			_audio_manager.play_sfx("skill_volley")
+		"spin_aoe":
+			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 108.0))
+			_damage_enemies_in_radius(global_position, radius, dmg, stun, 250.0)
+			_audio_manager.play_sfx("skill_spinning_blade")
+		"slam_stun":
+			_spawn_class_skill_vfx(sid, global_position + aim * 26.0, 0.0, Vector2.ONE * (radius / 105.0))
+			_damage_enemies_in_radius(global_position + aim * 26.0, radius, dmg, stun, 180.0)
+			_audio_manager.play_sfx("skill_ground_impact")
+		"projectile_pierce":
+			_spawn_class_skill_vfx(sid, global_position + aim * 44.0, aim.angle(), Vector2.ONE * 0.95)
+			_fire_class_projectile(aim, dmg, 880.0, 620.0, c2, c1, c1, 1.35, 3 + int(lv / 2))
+			_audio_manager.play_sfx("skill_shadow_shot")
+		"projectile_volley":
+			_spawn_class_skill_vfx(sid, global_position + aim * 36.0, aim.angle(), Vector2.ONE * 0.92)
+			_fire_class_volley(aim, maxi(3, count + int((lv - 1) / 2)), dmg, 720.0, 500.0, c1, c2, 0.14)
+			_audio_manager.play_sfx("skill_volley")
+		"shield_buff":
+			var shield_frac := float(sdef.get("shield_frac", 0.30)) + float(lv - 1) * 0.04
+			_shield_points = maxi(_shield_points, roundi(float(max_health) * shield_frac))
+			_shield_time = 6.0
+			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * 1.1)
+			if dmg > 0 and base_mult > 0.0:
+				_damage_enemies_in_radius(global_position, radius, dmg, stun, 220.0)
+			_audio_manager.play_sfx("healing")
+			queue_redraw()
+		"warcry_buff":
+			_warcry_buff_time = maxf(_warcry_buff_time, float(sdef.get("buff_duration", 5.0)) + float(lv - 1) * 0.5)
+			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * 1.15)
+			_audio_manager.play_sfx("boss_entrance")
+			queue_redraw()
+		"heal_aura":
+			var heal_frac := float(sdef.get("heal_frac", 0.18)) + float(lv - 1) * 0.03
+			restore_health(roundi(float(max_health) * heal_frac))
+			if float(sdef.get("buff_duration", 0.0)) > 0.0:
+				_warcry_buff_time = maxf(_warcry_buff_time, float(sdef.get("buff_duration", 4.0)))
+			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 110.0))
+			_damage_enemies_in_radius(global_position, radius, dmg, stun, 140.0)
+			_audio_manager.play_sfx("healing")
+			_show_healing_effect()
+		"blink_strike":
+			var blink_target := _get_nearest_enemy_in_range(380.0)
+			var dest := blink_target.global_position if blink_target != null else global_position + aim * 170.0
+			var parent_room := get_parent().get_node_or_null("Rooms")
+			var room_node: DungeonRoom = null
+			if parent_room != null:
+				for child in parent_room.get_children():
+					if child is DungeonRoom and child.visible:
+						room_node = child as DungeonRoom
+						break
+			if room_node != null:
+				dest = room_node.to_global(room_node.clamp_point_to_playable_area(room_node.to_local(dest), 36.0))
+			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * 0.78)
+			global_position = dest
+			_invulnerability_time = maxf(_invulnerability_time, 0.30)
+			_spawn_class_skill_vfx(sid, global_position, aim.angle(), Vector2.ONE * (radius / 105.0))
+			_damage_enemies_in_radius(global_position, radius, dmg, stun, 170.0)
+			_audio_manager.play_sfx("dash")
+		"nova_ring":
+			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 100.0))
+			_damage_enemies_in_radius(global_position, radius, dmg, stun, 240.0)
+			if count >= 8:
+				for k in range(count):
+					var ang := TAU * float(k) / float(count)
+					var dir := Vector2(cos(ang), sin(ang))
+					_fire_class_projectile(dir, maxi(1, roundi(float(dmg) * 0.42)), 640.0, 420.0, c2, c1, c1, 1.05, 1)
+			var h_frac := float(sdef.get("heal_frac", 0.0))
+			if h_frac > 0.0:
+				restore_health(roundi(float(max_health) * h_frac))
+			var s_frac := float(sdef.get("shield_frac", 0.0))
+			if s_frac > 0.0:
+				_shield_points = maxi(_shield_points, roundi(float(max_health) * s_frac))
+				_shield_time = 6.0
+			_audio_manager.play_sfx("skill_ground_impact")
+		"meteor_aoe":
+			var focus_enemy := _get_nearest_enemy_in_range(440.0)
+			var center := focus_enemy.global_position if focus_enemy != null else global_position + aim * 165.0
+			var strikes := maxi(1, count)
+			for i in range(strikes):
+				var offset := Vector2.ZERO if i == 0 else Vector2(cos(TAU * float(i) / float(strikes)), sin(TAU * float(i) / float(strikes))) * 76.0
+				var strike_pos := center + offset
+				_spawn_class_skill_vfx(sid, strike_pos, 0.0, Vector2.ONE * (radius / 115.0))
+				var strike_dmg := maxi(1, roundi(float(dmg) / (1.0 + float(strikes - 1) * 0.45)))
+				_damage_enemies_in_radius(strike_pos, radius * 0.78, strike_dmg, stun, 180.0)
+			var m_shield := float(sdef.get("shield_frac", 0.0))
+			if m_shield > 0.0:
+				_shield_points = maxi(_shield_points, roundi(float(max_health) * m_shield))
+				_shield_time = 6.5
+			_audio_manager.play_sfx("skill_ground_impact")
+		"chain_arc":
+			var targets: Array[Node2D] = []
+			for candidate in get_tree().get_nodes_in_group("enemies"):
+				var e := candidate as Node2D
+				if e != null and e.is_visible_in_tree() and e.has_method("take_damage") and e.global_position.distance_to(global_position) <= radius:
+					var hp: Variant = e.get("health")
+					if hp != null and int(hp) > 0:
+						targets.append(e)
+			targets.sort_custom(func(a: Node2D, b: Node2D) -> bool:
+				return a.global_position.distance_squared_to(global_position) < b.global_position.distance_squared_to(global_position)
+			)
+			var hits := mini(maxi(3, count), targets.size())
+			var prev_pos := global_position
+			for i in range(hits):
+				var enemy_node := targets[i]
+				var mid := (prev_pos + enemy_node.global_position) * 0.5
+				var seg := enemy_node.global_position - prev_pos
+				_spawn_class_skill_vfx(sid, mid, seg.angle(), Vector2(maxf(0.55, seg.length() / 220.0), 0.72))
+				enemy_node.call("take_damage", dmg)
+				if stun > 0.0 and enemy_node.has_method("apply_stun"):
+					enemy_node.call("apply_stun", stun)
+				prev_pos = enemy_node.global_position
+			if hits == 0:
+				_spawn_class_skill_vfx(sid, global_position + aim * 90.0, aim.angle(), Vector2.ONE * 0.9)
+			_audio_manager.play_sfx("skill_shadow_shot")
+		"pull_vortex":
+			var vortex_center := global_position + aim * 72.0
+			_spawn_class_skill_vfx(sid, vortex_center, 0.0, Vector2.ONE * (radius / 108.0))
+			for candidate in get_tree().get_nodes_in_group("enemies"):
+				var e := candidate as Node2D
+				if e == null or not e.is_visible_in_tree() or not e.has_method("take_damage"):
+					continue
+				if e.global_position.distance_to(vortex_center) <= radius:
+					if e is FacilityEnemy:
+						e.global_position = e.global_position.lerp(vortex_center, 0.62)
+					e.call("take_damage", dmg)
+					if stun > 0.0 and e.has_method("apply_stun"):
+						e.call("apply_stun", stun)
+			_audio_manager.play_sfx("skill_spinning_blade")
+		_:
+			_spawn_class_skill_vfx(sid, global_position + aim * 44.0, aim.angle(), Vector2.ONE)
+			_damage_enemies_in_radius(global_position + aim * 44.0, radius, dmg, stun, 150.0)
+			_audio_manager.play_sfx("attack")
+
+
+func _damage_enemies_in_cone(origin: Vector2, dir: Vector2, radius: float, half_angle: float, damage: int, stun: float, knockback: float) -> void:
+	var safe_dir := dir.normalized() if dir.length_squared() > 0.01 else Vector2.DOWN
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var enemy := candidate as Node2D
+		if enemy == null or not enemy.is_visible_in_tree() or not enemy.has_method("take_damage"):
+			continue
+		var offset := enemy.global_position - origin
+		var dist := offset.length()
+		if dist > radius:
+			continue
+		if dist <= 36.0 or absf(safe_dir.angle_to(offset.normalized())) <= half_angle:
+			enemy.call("take_damage", maxi(1, damage))
+			if stun > 0.0 and enemy.has_method("apply_stun"):
+				enemy.call("apply_stun", stun)
+			if knockback > 0.0 and enemy.has_method("apply_knockback"):
+				enemy.call("apply_knockback", offset.normalized() if dist > 0.01 else safe_dir, knockback)
+
+
+func _fire_class_projectile(dir: Vector2, dmg: int, speed: float, max_range: float, body_col: Color, glow_col: Color, trail_col: Color, scale_mult: float, pierce: int) -> void:
+	if get_parent() == null:
+		return
+	var proj: CrossbowProjectile = null
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool != null:
+		proj = pool.spawn(get_parent(), dir, dmg, speed, max_range, "ClassSkillProjectile", &"enemies", pierce)
+	else:
+		var weapon := WEAPON_CONFIGS[1] as WeaponConfig
+		if weapon != null and weapon.projectile_scene != null:
+			proj = weapon.projectile_scene.instantiate() as CrossbowProjectile
+			if proj != null:
+				proj.name = "ClassSkillProjectile"
+				proj.configure(dir, dmg, speed, max_range, &"enemies", pierce)
+				get_parent().add_child(proj)
+	if proj == null:
+		return
+	proj.global_position = global_position + dir * 28.0
+	if proj.has_method("set_tinted_visuals"):
+		proj.call("set_tinted_visuals", body_col, glow_col, trail_col, scale_mult)
+
+
+func _fire_class_volley(dir: Vector2, bolt_count: int, dmg: int, speed: float, max_range: float, c1: Color, c2: Color, step_angle: float) -> void:
+	var half := float(bolt_count - 1) * 0.5
+	for i in range(bolt_count):
+		var spread := (float(i) - half) * step_angle
+		_fire_class_projectile(dir.rotated(spread), dmg, speed, max_range, c2, c1, c1, 1.05, 0)
+
+
+static func _get_additive_vfx_material() -> CanvasItemMaterial:
+	if _additive_vfx_material == null:
+		_additive_vfx_material = CanvasItemMaterial.new()
+		_additive_vfx_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return _additive_vfx_material
+
+
+func _spawn_class_skill_vfx(sid: String, world_pos: Vector2, rot: float, vfx_scale: Vector2) -> void:
+	if not is_inside_tree() or get_parent() == null:
+		return
+	var frames := _get_class_skill_vfx_frames(sid)
+	if frames == null:
+		return
+	var fx := AnimatedSprite2D.new()
+	fx.name = "ClassSkillVfx_%s" % sid
+	fx.sprite_frames = frames
+	fx.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx.global_position = world_pos + Vector2(0.0, -18.0)
+	fx.rotation = rot
+	fx.scale = vfx_scale
+	fx.z_index = 5
+	# Layered additive bloom overlay for high-depth flashy roguelike luminescence
+	var bloom := AnimatedSprite2D.new()
+	bloom.name = "AdditiveBloom"
+	bloom.sprite_frames = frames
+	bloom.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bloom.material = _get_additive_vfx_material()
+	bloom.scale = Vector2.ONE * 1.14
+	bloom.modulate = Color(1.0, 1.0, 1.0, 0.56)
+	bloom.z_index = 1
+	fx.add_child(bloom)
+	get_parent().add_child(fx)
+	fx.animation_finished.connect(fx.queue_free)
+	fx.play("vfx")
+	bloom.play("vfx")
+
+
+static func _get_class_skill_vfx_frames(sid: String) -> SpriteFrames:
+	if _class_vfx_cache.has(sid):
+		return _class_vfx_cache[sid] as SpriteFrames
+	var tex := load(ClassSkillCatalog.get_skill_vfx_path(sid)) as Texture2D
+	if tex == null:
+		return null
+	var sf := SpriteFrames.new()
+	if sf.has_animation("default"):
+		sf.remove_animation("default")
+	sf.add_animation("vfx")
+	sf.set_animation_speed("vfx", 26.0)
+	sf.set_animation_loop("vfx", false)
+	for i in range(16):
+		var atlas := AtlasTexture.new()
+		atlas.atlas = tex
+		atlas.region = Rect2(float(i) * 256.0, 0.0, 256.0, 256.0)
+		sf.add_frame("vfx", atlas)
+	_class_vfx_cache[sid] = sf
+	return sf
 
 
 func _start_skill_dash(direction: Vector2, speed: float, duration: float, invuln_duration: float) -> void:
@@ -631,8 +931,8 @@ func _effective_skill_cooldown(definition: Dictionary) -> float:
 
 func _fire_rending_dash_tick(frame: int) -> void:
 	var is_finisher := frame == 4
-	var base_mult := 1.05 if is_finisher else (0.80 if frame == 3 else 0.75)
-	var mult := base_mult * _skill_damage_mult(&"rending_dash", 0.20)
+	var base_mult := 0.90 if is_finisher else (0.68 if frame == 3 else 0.62)
+	var mult := base_mult * _skill_damage_mult(&"rending_dash", 0.12)
 	var radius := (RENDING_DASH_RADIUS + 14.0) if is_finisher else RENDING_DASH_RADIUS
 	var hit_center := global_position + _active_skill_aim_direction * 34.0
 	_damage_enemies_in_radius(
@@ -664,10 +964,10 @@ func _fire_phantom_vault_burst(frame: int) -> void:
 	if pool == null:
 		push_error("The projectile pool autoload is unavailable.")
 		return
-	var vault_mult := _skill_damage_mult(&"phantom_vault", 0.20)
+	var vault_mult := _skill_damage_mult(&"phantom_vault", 0.12)
 	if frame == 3:
 		# 3-bolt luminous emerald spectral fan mid-dash
-		var bolt_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.85 * vault_mult))
+		var bolt_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.72 * vault_mult))
 		for angle in [-0.14, 0.0, 0.14]:
 			var dir := aim_dir.rotated(angle)
 			var projectile := pool.spawn(
@@ -687,7 +987,7 @@ func _fire_phantom_vault_burst(frame: int) -> void:
 		_audio_manager.play_sfx("crossbow_fire")
 	elif frame == 4:
 		# Follow-up piercing phantom finisher bolt
-		var pierce_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 1.15 * vault_mult))
+		var pierce_dmg := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 1.0 * vault_mult))
 		var projectile := pool.spawn(
 			get_parent(),
 			aim_dir,
@@ -709,10 +1009,10 @@ func _fire_active_skill_effect() -> void:
 	match _active_skill_id:
 		&"shadow_shot":
 			var shadow_bonus := _skill_bonus_ranks(&"shadow_shot")
-			var shadow_mult := _skill_damage_mult(&"shadow_shot", 0.22)
+			var shadow_mult := _skill_damage_mult(&"shadow_shot", 0.14)
 			var extra_pierce := int(shadow_bonus / 2)
 			_fire_skill_projectile(
-				roundi(attack_damage * _crossbow_damage_multiplier * 3.0 * shadow_mult),
+				roundi(attack_damage * _crossbow_damage_multiplier * 2.4 * shadow_mult),
 				_current_weapon().projectile_speed * 0.85,
 				_current_weapon().projectile_range * 1.4,
 				"ShadowShot",
@@ -722,13 +1022,13 @@ func _fire_active_skill_effect() -> void:
 			_trigger_camera_shake(5.0, 0.16)
 		&"spinning_blade":
 			var spin_bonus := _skill_bonus_ranks(&"spinning_blade")
-			var spin_mult := _skill_damage_mult(&"spinning_blade", 0.20)
+			var spin_mult := _skill_damage_mult(&"spinning_blade", 0.12)
 			var spin_radius := SPINNING_BLADE_RADIUS + float(spin_bonus) * 14.0
 			var impact_center := global_position + _active_skill_aim_direction * SPINNING_BLADE_AIM_OFFSET
 			_damage_enemies_in_radius(
 				impact_center,
 				spin_radius,
-				roundi(attack_damage * _sword_damage_multiplier * 1.25 * spin_mult),
+				roundi(attack_damage * _sword_damage_multiplier * 1.10 * spin_mult),
 				0.0,
 				SPINNING_BLADE_KNOCKBACK_SPEED
 			)
@@ -737,11 +1037,11 @@ func _fire_active_skill_effect() -> void:
 			_audio_manager.play_sfx("melee_impact")
 		&"ground_impact":
 			var impact_bonus := _skill_bonus_ranks(&"ground_impact")
-			var impact_mult := _skill_damage_mult(&"ground_impact", 0.22)
+			var impact_mult := _skill_damage_mult(&"ground_impact", 0.14)
 			_damage_enemies_in_radius(
 				global_position,
 				GROUND_IMPACT_RADIUS,
-				roundi(attack_damage * _sword_damage_multiplier * 2.4 * impact_mult),
+				roundi(attack_damage * _sword_damage_multiplier * 1.95 * impact_mult),
 				0.8 + float(impact_bonus) * 0.18
 			)
 			_play_ground_impact_effect()
@@ -773,6 +1073,10 @@ func _fire_skill_projectile(
 	)
 	if projectile != null:
 		projectile.global_position = global_position + _facing * 30.0
+		if player_class == "mage" and projectile.has_method("set_tinted_visuals"):
+			projectile.call("set_tinted_visuals", Color("f2d8ff"), Color("a858ff"), Color("74e8ff"), 1.25)
+		elif player_class == "marksman" and projectile.has_method("set_tinted_visuals"):
+			projectile.call("set_tinted_visuals", Color("d8fff0"), Color("3ce8ad"), Color("58f0c8"), 1.05)
 		if projectile_name == "ShadowShot":
 			projectile.set_shadow_visuals()
 	_audio_manager.play_sfx("crossbow_fire")
@@ -790,9 +1094,9 @@ func _fire_volley_burst() -> void:
 		push_error("The projectile pool autoload is unavailable.")
 		return
 	var volley_bonus := _skill_bonus_ranks(&"volley")
-	var volley_mult := _skill_damage_mult(&"volley", 0.18)
+	var volley_mult := _skill_damage_mult(&"volley", 0.12)
 	var bolt_count := 6 + int(volley_bonus / 2)
-	var damage_per_bolt := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.55 * volley_mult))
+	var damage_per_bolt := maxi(1, roundi(attack_damage * _crossbow_damage_multiplier * 0.48 * volley_mult))
 	var half_span := float(bolt_count - 1) * 0.5
 	for bolt_index in range(bolt_count):
 		var horizontal_offset := (float(bolt_index) - half_span) * 44.0
@@ -891,9 +1195,9 @@ func _cancel_skill_animation() -> void:
 		_skill_vfx_sprite.stop()
 		_skill_vfx_sprite.visible = false
 	if is_instance_valid(_animated_sprite):
-		_animated_sprite.visible = true
+		_animated_sprite.visible = false
 	if is_instance_valid(_directional_sprite):
-		_directional_sprite.visible = false
+		_directional_sprite.visible = true
 
 
 func _stop_skill_motion_tween() -> void:
@@ -933,19 +1237,15 @@ func _stop_sword_skill_effects() -> void:
 
 
 func _emit_skill_state() -> void:
-	var weapon_id := _current_weapon().weapon_id
-	var cooldowns: Array[float] = []
-	for value in _skill_cooldowns.get(weapon_id, [0.0, 0.0, 0.0]):
-		cooldowns.append(float(value))
-	skill_state_changed.emit(weapon_id, cooldowns)
+	skill_state_changed.emit(get_current_weapon_id(), _slot_cooldowns.duplicate())
 
 
 func get_current_weapon_id() -> StringName:
-	return _current_weapon().weapon_id
+	return ClassSkillCatalog.get_class_def(player_class)["weapon_id"] as StringName
 
 
 func get_current_weapon_name() -> String:
-	return _current_weapon().display_name
+	return str(ClassSkillCatalog.get_class_def(player_class)["weapon_name"])
 
 
 func _current_weapon() -> WeaponConfig:
@@ -976,50 +1276,126 @@ func _update_equipped_sprites() -> void:
 func _start_melee_attack(weapon: WeaponConfig) -> void:
 	_melee_hit_targets.clear()
 	_melee_window_open = false
-	_melee_damage = maxi(1, roundi(attack_damage * weapon.damage_multiplier * _sword_damage_multiplier))
+	var buff_mult := 1.35 if _warcry_buff_time > 0.0 else 1.0
+	_melee_damage = maxi(1, roundi(attack_damage * weapon.damage_multiplier * _sword_damage_multiplier * buff_mult))
 	_melee_windup_time = weapon.windup_time
 	_melee_active_time = 0.0
+	var class_reach := _get_melee_attack_range()
 	if _melee_shape != null:
-		var radius := clampf(weapon.hitbox_radius, 4.0, 32.0)
+		var radius := 36.0 if player_class == "tank" else 34.0
 		_melee_shape.radius = radius
-		_melee_shape.height = maxf(clampf(weapon.hitbox_length, 24.0, 96.0), radius * 2.0)
+		_melee_shape.height = maxf(class_reach, radius * 2.0)
 	_update_melee_hitbox_transform(weapon)
 	_melee_hitbox.set_deferred("monitoring", false)
 	_show_slash_effect()
 
 
-func _update_melee_hitbox_transform(weapon: WeaponConfig) -> void:
+func _get_melee_attack_range() -> float:
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	return maxf(72.0, float(cdef.get("attack_range", 120.0)))
+
+
+func _update_melee_hitbox_transform(_weapon: WeaponConfig) -> void:
 	var attack_direction := _facing.normalized()
 	if attack_direction.length_squared() < 0.01:
 		attack_direction = Vector2.DOWN
-	_melee_hitbox.position = attack_direction * weapon.hitbox_offset
+	var class_reach := _get_melee_attack_range()
+	_melee_hitbox.position = attack_direction * (class_reach * 0.5)
 	_melee_hitbox.rotation = attack_direction.angle() - PI * 0.5
 
 
-func _get_skill_aim_direction(cursor_world_position: Vector2) -> Vector2:
-	if _is_ranged_target_valid(_locked_target, MELEE_SKILL_AIM_RANGE):
-		var locked_offset := _locked_target.global_position - global_position
-		if locked_offset.length_squared() > 0.01:
-			return locked_offset.normalized()
+func _apply_melee_cone_hits() -> void:
+	var class_reach := _get_melee_attack_range()
+	var dir := _facing.normalized()
+	if dir.length_squared() < 0.01:
+		dir = Vector2.DOWN
+	var half_arc := PI * 0.44 if player_class == "tank" else PI * 0.38
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var body := candidate as Node2D
+		if body == null or not body.is_visible_in_tree() or not body.has_method("take_damage"):
+			continue
+		var hp: Variant = body.get("health")
+		if hp == null or int(hp) <= 0:
+			continue
+		var body_id := body.get_instance_id()
+		if _melee_hit_targets.has(body_id):
+			continue
+		var offset := body.global_position - global_position
+		var dist := offset.length()
+		if dist > class_reach + 14.0:
+			continue
+		if dist <= 34.0 or absf(dir.angle_to(offset.normalized())) <= half_arc:
+			_melee_hit_targets[body_id] = true
+			body.call("take_damage", _melee_damage)
+			if _audio_manager != null:
+				_audio_manager.play_sfx("melee_impact")
+			_show_impact_effect(_melee_impact_effect, to_local(body.global_position), 0.05)
 
-	var cursor_offset := cursor_world_position - global_position
-	if cursor_offset.length_squared() > 900.0:
-		var cursor_target := _get_enemy_near_aim_point(cursor_world_position)
-		if cursor_target != null:
-			var cursor_target_offset := cursor_target.global_position - global_position
-			if cursor_target_offset.length_squared() > 0.01:
-				return cursor_target_offset.normalized()
-		return cursor_offset.normalized()
 
-	var nearest_target := _get_nearest_enemy_in_range(MELEE_SKILL_AIM_RANGE)
-	if nearest_target != null:
-		var nearest_target_offset := nearest_target.global_position - global_position
-		if nearest_target_offset.length_squared() > 0.01:
-			return nearest_target_offset.normalized()
+func _get_movement_aim_direction() -> Vector2:
 	var movement := _movement_input()
 	if movement.length_squared() > 0.01:
 		return movement.normalized()
 	return _facing.normalized() if _facing.length_squared() > 0.01 else Vector2.DOWN
+
+
+func _get_auto_aim_target(maximum_range: float, prefer_line_of_sight: bool = false) -> Node2D:
+	if _locked_target != null and not is_instance_valid(_locked_target):
+		set_locked_target(null)
+	if _is_enemy_in_auto_range(_locked_target, maximum_range, prefer_line_of_sight):
+		return _locked_target
+	var nearest_los: Node2D = null
+	var nearest_los_dist_sq := maximum_range * maximum_range
+	var nearest_any: Node2D = null
+	var nearest_any_dist_sq := maximum_range * maximum_range
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var enemy := candidate as Node2D
+		if not _is_enemy_in_auto_range(enemy, maximum_range, false):
+			continue
+		var dist_sq := global_position.distance_squared_to(enemy.global_position)
+		if dist_sq <= nearest_any_dist_sq:
+			nearest_any = enemy
+			nearest_any_dist_sq = dist_sq
+		if prefer_line_of_sight and dist_sq <= nearest_los_dist_sq and _is_ranged_target_valid(enemy, maximum_range):
+			nearest_los = enemy
+			nearest_los_dist_sq = dist_sq
+	if prefer_line_of_sight and nearest_los != null:
+		return nearest_los
+	return nearest_any
+
+
+func _is_enemy_in_auto_range(candidate: Variant, maximum_range: float, require_los: bool = false) -> bool:
+	if not is_instance_valid(candidate) or not (candidate is Node2D):
+		return false
+	var target_node := candidate as Node2D
+	if (
+		not target_node.is_inside_tree()
+		or not target_node.is_visible_in_tree()
+		or not target_node.is_in_group("enemies")
+		or not target_node.has_method("take_damage")
+	):
+		return false
+	var hp: Variant = target_node.get("health")
+	if hp == null or int(hp) <= 0:
+		return false
+	if global_position.distance_squared_to(target_node.global_position) > maximum_range * maximum_range:
+		return false
+	if require_los:
+		return _is_ranged_target_valid(target_node, maximum_range)
+	return true
+
+
+func _get_auto_aim_direction(maximum_range: float, prefer_line_of_sight: bool = false) -> Vector2:
+	var auto_target := _get_auto_aim_target(maximum_range, prefer_line_of_sight)
+	if auto_target != null:
+		var offset := auto_target.global_position - global_position
+		if offset.length_squared() > 0.01:
+			return offset.normalized()
+	return _get_movement_aim_direction()
+
+
+func _get_skill_aim_direction(_cursor_world_position: Vector2) -> Vector2:
+	return _get_auto_aim_direction(MELEE_SKILL_AIM_RANGE, is_ranged_class())
 
 
 func _get_enemy_near_aim_point(aim_point: Vector2) -> Node2D:
@@ -1252,6 +1628,10 @@ func _fire_projectile(weapon: WeaponConfig) -> void:
 	)
 	if projectile != null:
 		projectile.global_position = global_position + _facing * 30.0
+		if player_class == "mage" and projectile.has_method("set_tinted_visuals"):
+			projectile.call("set_tinted_visuals", Color("f2d8ff"), Color("a858ff"), Color("74e8ff"), 1.25)
+		elif player_class == "marksman" and projectile.has_method("set_tinted_visuals"):
+			projectile.call("set_tinted_visuals", Color("d8fff0"), Color("3ce8ad"), Color("58f0c8"), 1.05)
 
 
 func _configure_reload_indicator() -> void:
@@ -1293,21 +1673,28 @@ func _update_reload_indicator() -> void:
 	)
 
 
-func set_locked_target(target: Node2D) -> void:
-	if target != null and (
-		not is_instance_valid(target)
-		or not target.is_in_group("enemies")
-		or not target.is_inside_tree()
-		or not target.is_visible_in_tree()
-		or int(target.get("health")) <= 0
-	):
-		target = null
-	if _locked_target == target:
+func set_locked_target(target: Variant) -> void:
+	if _locked_target != null and not is_instance_valid(_locked_target):
+		_locked_target = null
+	var next_target: Node2D = null
+	if is_instance_valid(target) and target is Node2D:
+		var target_node := target as Node2D
+		if (
+			target_node.is_in_group("enemies")
+			and target_node.is_inside_tree()
+			and target_node.is_visible_in_tree()
+			and int(target_node.get("health")) > 0
+		):
+			next_target = target_node
+	if _locked_target == next_target:
+		if _locked_target == null and is_instance_valid(_target_indicator):
+			_target_indicator.queue_free()
+			_target_indicator = null
 		return
 	if is_instance_valid(_target_indicator):
 		_target_indicator.queue_free()
 	_target_indicator = null
-	_locked_target = target
+	_locked_target = next_target
 	if _locked_target == null:
 		return
 
@@ -1326,6 +1713,8 @@ func set_locked_target(target: Node2D) -> void:
 
 
 func _get_ranged_target(maximum_range: float) -> Node2D:
+	if _locked_target != null and not is_instance_valid(_locked_target):
+		set_locked_target(null)
 	if _is_ranged_target_valid(_locked_target, maximum_range):
 		return _locked_target
 	set_locked_target(null)
@@ -1342,24 +1731,26 @@ func _get_ranged_target(maximum_range: float) -> Node2D:
 	return nearest_target
 
 
-func _is_ranged_target_valid(candidate: Node2D, maximum_range: float) -> bool:
+func _is_ranged_target_valid(candidate: Variant, maximum_range: float) -> bool:
+	if not is_instance_valid(candidate) or not (candidate is Node2D):
+		return false
+	var target_node := candidate as Node2D
 	if (
-		not is_instance_valid(candidate)
-		or not candidate.is_inside_tree()
-		or not candidate.is_visible_in_tree()
-		or not candidate.is_in_group("enemies")
-		or not candidate.has_method("take_damage")
-		or int(candidate.get("health")) <= 0
+		not target_node.is_inside_tree()
+		or not target_node.is_visible_in_tree()
+		or not target_node.is_in_group("enemies")
+		or not target_node.has_method("take_damage")
+		or int(target_node.get("health")) <= 0
 	):
 		return false
-	var offset := candidate.global_position - global_position
+	var offset := target_node.global_position - global_position
 	if offset.length_squared() > maximum_range * maximum_range:
 		return false
-	var query := PhysicsRayQueryParameters2D.create(global_position, candidate.global_position)
+	var query := PhysicsRayQueryParameters2D.create(global_position, target_node.global_position)
 	query.collision_mask = 2 | 4
 	query.exclude = [get_rid()]
 	var ray_hit := get_world_2d().direct_space_state.intersect_ray(query)
-	return ray_hit.is_empty() or ray_hit.get("collider") == candidate
+	return ray_hit.is_empty() or ray_hit.get("collider") == target_node
 
 
 func _on_melee_hitbox_body_entered(body: Node2D) -> void:
@@ -1398,10 +1789,11 @@ func _setup_weapon_art() -> void:
 
 
 func _show_slash_effect() -> void:
-	_slash_effect.position = _facing * 27.0
+	var slash_offset := 56.0 if player_class == "swordsman" else 44.0
+	_slash_effect.position = _facing * slash_offset
 	_slash_effect.rotation = _facing.angle()
 	_slash_effect.modulate = Color.WHITE
-	_slash_effect.scale = Vector2.ONE * 0.022
+	_slash_effect.scale = Vector2.ONE * (0.036 if player_class == "swordsman" else 0.030)
 	_slash_effect.visible = true
 	_slash_time = 0.18
 
@@ -1443,7 +1835,17 @@ func take_damage(amount: int) -> void:
 	if not is_alive or _invulnerability_time > 0.0 or amount <= 0:
 		return
 
-	health = maxi(0, health - amount)
+	var mitigated := maxi(1, roundi(float(amount) * (1.0 - damage_reduction)))
+	if _shield_points > 0:
+		var absorbed := mini(_shield_points, mitigated)
+		_shield_points -= absorbed
+		mitigated -= absorbed
+		if mitigated <= 0:
+			_spawn_pickup_floating_text("BLOCKED", Color("ffe898"))
+			queue_redraw()
+			return
+
+	health = maxi(0, health - mitigated)
 	_end_melee_attack()
 	_cancel_skill_animation()
 	health_changed.emit(health, max_health)
@@ -1569,36 +1971,38 @@ func _show_healing_effect() -> void:
 
 func build_run_record() -> Dictionary:
 	return {
+		"player_class": player_class,
 		"max_health": max_health,
 		"attack_damage": attack_damage,
 		"move_speed": movement_speed,
 		"sword_damage_multiplier": _sword_damage_multiplier,
 		"crossbow_damage_multiplier": _crossbow_damage_multiplier,
 		"skill_upgrades": _skill_upgrade_levels.duplicate(true),
-		"weapon_archetypes": ["dungeon_edge", "warden_crossbow"],
+		"weapon_archetypes": ["warden_crossbow" if is_ranged_class() else "dungeon_edge"],
 	}
 
 
 func _physics_process(delta: float) -> void:
 	_weapon_pose_time += delta
-	if is_instance_valid(_locked_target) and int(_locked_target.get("health")) <= 0:
+	if _shield_time > 0.0:
+		_shield_time = maxf(0.0, _shield_time - delta)
+		if _shield_time <= 0.0:
+			_shield_points = 0
+		queue_redraw()
+	if _warcry_buff_time > 0.0:
+		_warcry_buff_time = maxf(0.0, _warcry_buff_time - delta)
+		queue_redraw()
+	if _locked_target != null and (not is_instance_valid(_locked_target) or int(_locked_target.get("health")) <= 0):
 		set_locked_target(null)
 	for weapon_id in _weapon_cooldowns:
 		_weapon_cooldowns[weapon_id] = maxf(0.0, float(_weapon_cooldowns[weapon_id]) - delta)
-	var active_weapon_id := _current_weapon().weapon_id
 	var skill_cooldown_changed := false
-	for weapon_id in SKILL_COOLDOWN_KEYS:
-		var current_skill_cooldowns: Array = _skill_cooldowns[weapon_id]
-		for skill_index in current_skill_cooldowns.size():
-			var previous_cooldown := float(current_skill_cooldowns[skill_index])
-			var remaining_cooldown := maxf(0.0, previous_cooldown - delta)
-			current_skill_cooldowns[skill_index] = remaining_cooldown
-			if weapon_id == active_weapon_id:
-				skill_cooldown_changed = skill_cooldown_changed or (
-					previous_cooldown > 0.0
-					and (ceili(previous_cooldown) != ceili(remaining_cooldown) or remaining_cooldown == 0.0)
-				)
-		_skill_cooldowns[weapon_id] = current_skill_cooldowns
+	for skill_index in range(_slot_cooldowns.size()):
+		var prev_cd := float(_slot_cooldowns[skill_index])
+		var rem_cd := maxf(0.0, prev_cd - delta)
+		_slot_cooldowns[skill_index] = rem_cd
+		if prev_cd > 0.0 and (ceili(prev_cd) != ceili(rem_cd) or rem_cd == 0.0):
+			skill_cooldown_changed = true
 	if skill_cooldown_changed:
 		_emit_skill_state()
 	_update_reload_indicator()
@@ -1608,7 +2012,9 @@ func _physics_process(delta: float) -> void:
 			_melee_window_open = true
 			_melee_active_time = _current_weapon().active_time
 			_melee_hitbox.set_deferred("monitoring", true)
+			_apply_melee_cone_hits()
 	if _melee_window_open:
+		_apply_melee_cone_hits()
 		_melee_active_time = maxf(0.0, _melee_active_time - delta)
 		if _melee_active_time == 0.0:
 			_end_melee_attack()
@@ -1620,7 +2026,8 @@ func _physics_process(delta: float) -> void:
 	_melee_impact_time = maxf(0.0, _melee_impact_time - delta)
 	var slash_progress := 1.0 - _slash_time / 0.18
 	_slash_effect.modulate.a = (1.0 - slash_progress) * 0.92
-	_slash_effect.scale = Vector2.ONE * lerpf(0.022, 0.06, sin(slash_progress * PI * 0.5))
+	var slash_max_scale := 0.092 if player_class == "swordsman" else 0.076
+	_slash_effect.scale = Vector2.ONE * lerpf(0.032, slash_max_scale, sin(slash_progress * PI * 0.5))
 	_slash_effect.rotation = _facing.angle() - 0.4 + slash_progress * 0.8
 	var impact_progress := 1.0 - _melee_impact_time / 0.16
 	var impact_scale := 1.0 + sin(impact_progress * PI * 0.5) * 0.8
@@ -1656,8 +2063,6 @@ func _physics_process(delta: float) -> void:
 
 	if Input.is_action_just_pressed("attack"):
 		request_attack()
-	if Input.is_action_just_pressed("switch_weapon"):
-		switch_weapon()
 	if Input.is_action_just_pressed("dodge"):
 		request_dodge()
 	if Input.is_action_just_pressed("skill_1"):
@@ -1667,6 +2072,7 @@ func _physics_process(delta: float) -> void:
 	if Input.is_action_just_pressed("skill_3"):
 		activate_skill(2)
 
+	var speed_boost := 1.25 if _warcry_buff_time > 0.0 else 1.0
 	if _dodge_time > 0.0:
 		_dodge_time = maxf(0.0, _dodge_time - delta)
 		velocity = _dodge_direction * movement_speed * 3.2
@@ -1678,17 +2084,13 @@ func _physics_process(delta: float) -> void:
 		_skill_afterimage_timer -= delta
 		if _skill_afterimage_timer <= 0.0:
 			_skill_afterimage_timer = 0.045
-			var ghost_tint := (
-				Color(0.38, 0.96, 0.84, 0.52)
-				if _active_skill_id == &"phantom_vault"
-				else Color(1.0, 0.24, 0.42, 0.54)
-			)
-			_spawn_skill_afterimage(ghost_tint)
+			var ghost_tint: Color = ClassSkillCatalog.get_class_def(player_class).get("accent", Color(1.0, 0.24, 0.42, 0.54))
+			_spawn_skill_afterimage(Color(ghost_tint.r, ghost_tint.g, ghost_tint.b, 0.52))
 	elif not _active_skill_id.is_empty():
 		var skill_move_factor := 0.45 if _active_skill_id == &"spinning_blade" else 0.18
-		velocity = movement * movement_speed * skill_move_factor
+		velocity = movement * movement_speed * skill_move_factor * speed_boost
 	else:
-		velocity = movement * movement_speed
+		velocity = movement * movement_speed * speed_boost
 
 	move_and_slide()
 	_update_facing_pose(delta)
@@ -1718,13 +2120,14 @@ func _update_facing_pose(_delta: float) -> void:
 			_skill_sprite.visible = true
 		return
 	var uses_directional_animation := (
-		_facing_direction != &"down"
-		and (_action_animation == &"" or PLAYER_DIRECTIONAL_ANIMATIONS.has(_action_animation))
+		_action_animation == &"" or PLAYER_DIRECTIONAL_ANIMATIONS.has(_action_animation)
 	)
 	_animated_sprite.rotation = 0.0
 	_animated_sprite.position = Vector2(0.0, -35.0 + _pickup_y_offset)
+	_animated_sprite.scale = Vector2(0.165, 0.165)
 	_animated_sprite.flip_h = false
 	_animated_sprite.visible = not uses_directional_animation
+	_directional_sprite.scale = Vector2(1.15, 1.15)
 	_directional_sprite.visible = uses_directional_animation
 	if uses_directional_animation:
 		var animation := _action_animation
@@ -1836,14 +2239,8 @@ func _build_skill_vfx_frames() -> SpriteFrames:
 	return vfx_frames
 
 
-func get_skill_cooldowns(weapon_id: StringName = &"") -> Array[float]:
-	var requested_weapon := weapon_id
-	if requested_weapon.is_empty():
-		requested_weapon = _current_weapon().weapon_id
-	var cooldowns: Array[float] = []
-	for value in _skill_cooldowns.get(requested_weapon, []):
-		cooldowns.append(float(value))
-	return cooldowns
+func get_skill_cooldowns(_weapon_id: StringName = &"") -> Array[float]:
+	return _slot_cooldowns.duplicate()
 
 
 func _build_directional_sprite_frames() -> SpriteFrames:
@@ -1928,13 +2325,12 @@ func _play_action_animation(animation: StringName) -> bool:
 		push_error("Player animation is not available: %s" % animation)
 		return false
 	_action_animation = animation
-	_animated_sprite.visible = true
 	_animated_sprite.rotation = 0.0
 	_animated_sprite.position = Vector2(0.0, -35.0)
+	_animated_sprite.scale = Vector2(0.165, 0.165)
 	_update_facing_direction()
-	var use_directional_animation := (
-		_facing_direction != &"down" and PLAYER_DIRECTIONAL_ANIMATIONS.has(animation)
-	)
+	var use_directional_animation := PLAYER_DIRECTIONAL_ANIMATIONS.has(animation)
+	_directional_sprite.scale = Vector2(1.15, 1.15)
 	_directional_sprite.visible = use_directional_animation
 	_animated_sprite.visible = not use_directional_animation
 	if use_directional_animation:
@@ -1957,13 +2353,11 @@ func _update_sprite_animation() -> void:
 		if next_animation == &"walk"
 		else 1.0
 	)
-	if _facing_direction != &"down":
-		_directional_sprite.speed_scale = animation_speed
-		_play_directional_animation(next_animation)
-	else:
-		_animated_sprite.speed_scale = animation_speed
-		if _animated_sprite.animation != next_animation:
-			_animated_sprite.play(next_animation)
+	_directional_sprite.visible = true
+	_animated_sprite.visible = false
+	_directional_sprite.scale = Vector2(1.15, 1.15)
+	_directional_sprite.speed_scale = animation_speed
+	_play_directional_animation(next_animation)
 
 
 func _on_sprite_animation_finished() -> void:
@@ -1980,6 +2374,11 @@ func _on_sprite_animation_finished() -> void:
 
 func _draw() -> void:
 	draw_circle(Vector2(0, 7), 22, Color(0.008, 0.016, 0.022, 0.48))
+	if _shield_points > 0:
+		draw_arc(Vector2(0.0, -24.0), 34.0, 0.0, TAU, 36, Color(1.0, 0.86, 0.45, 0.78), 3.0, true)
+		draw_circle(Vector2(0.0, -24.0), 32.0, Color(1.0, 0.86, 0.45, 0.14))
+	if _warcry_buff_time > 0.0:
+		draw_arc(Vector2(0.0, -24.0), 40.0, 0.0, TAU, 36, Color(0.45, 1.0, 0.72, 0.65), 2.5, true)
 	if _dodge_time > 0.0:
 		draw_arc(Vector2.ZERO, 25, 0.0, TAU, 28, Color(0.43, 0.9, 0.78, 0.8), 2.0, true)
 	if _pickup_anim_time > 0.0:

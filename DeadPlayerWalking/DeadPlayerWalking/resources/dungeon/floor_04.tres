@@ -8,4 +8,5 @@ floor_number = 4
 room_count = 3
 base_enemy_count = 6
 healing_room_index = 1
+boss_id = &"iron_juggernaut"
 theme_color = Color(0.215686, 0.188235, 0.184314, 1)

@@ -13,113 +13,56 @@ const FLOOR_BOSS_BONUSES := {5: 65, 10: 200}
 const FLOOR_COUNT := 10
 const MAX_ROOMS_PER_FLOOR := 8
 
-# Peasant / commoner starting stats — weak at Level 0 so the player must die, gather Scrap & Souls, and forge strength
-const BASE_MAX_HEALTH := 60
 const HEALTH_PER_LEVEL := 20
-const BASE_ATTACK_DAMAGE := 5
-const DAMAGE_PER_LEVEL := 3
-const BASE_MOVE_SPEED := 185.0
+const DAMAGE_PER_LEVEL := 2
 const SPEED_PER_LEVEL := 10.0
-const WEAPON_DAMAGE_STEP := 0.16
+const WEAPON_DAMAGE_STEP := 0.10
+
+# Kept for backwards compatibility with legacy save fields
+const BASE_MAX_HEALTH := 75
+const BASE_ATTACK_DAMAGE := 8
+const BASE_MOVE_SPEED := 200.0
 
 # Progressive Scrap costs: cost(lv) = round_to_5(base * growth^lv)
 const UPGRADE_COSTS := {
 	"health": 30,
 	"damage": 40,
 	"speed": 35,
-	"dungeon_edge": 50,
-	"warden_crossbow": 50,
+	"weapon": 50,
 }
 const UPGRADE_COST_GROWTH := {
 	"health": 1.42,
 	"damage": 1.45,
 	"speed": 1.45,
-	"dungeon_edge": 1.48,
-	"warden_crossbow": 1.48,
+	"weapon": 1.48,
 }
 const UPGRADE_MAX_LEVELS := {
 	"health": 12,
 	"damage": 12,
 	"speed": 8,
-	"dungeon_edge": 8,
-	"warden_crossbow": 8,
+	"weapon": 8,
 }
 const UPGRADE_DEFINITIONS := {
 	"health": {"name": "VITALS", "description": "+20 maximum health", "stat": "max_health"},
-	"damage": {"name": "EDGE", "description": "+3 base attack damage", "stat": "attack_damage"},
+	"damage": {"name": "POWER", "description": "+2 base attack damage", "stat": "attack_damage"},
 	"speed": {"name": "MOBILITY", "description": "+10 movement speed", "stat": "move_speed"},
-	"dungeon_edge": {"name": "DUNGEON EDGE", "description": "+16% sword damage", "stat": "sword_damage_multiplier"},
-	"warden_crossbow": {"name": "WARDEN CROSSBOW", "description": "+16% bolt damage", "stat": "crossbow_damage_multiplier"},
-}
-
-# Skill Mastery Upgrades — funded by rare Soul currency dropped by mobs (10% chance) with progressive Soul cost
-const SKILL_UPGRADE_MAX_LEVEL := 5
-const SKILL_UPGRADE_COST_TABLE: Array[int] = [1, 2, 4, 7, 11]
-const SKILL_UPGRADE_ORDER: Array[String] = [
-	"rending_dash",
-	"spinning_blade",
-	"ground_impact",
-	"phantom_vault",
-	"volley",
-	"shadow_shot",
-]
-const SKILL_UPGRADE_DEFINITIONS := {
-	"rending_dash": {
-		"name": "RENDING DASH",
-		"weapon": "SWORD SKILL 1",
-		"description": "+20% mutilation dmg, -6% cooldown",
-		"icon_path": "res://ASSETS/SKILL ASSETS/Skill Upgrade Icons/Upgrade Icon — Rending Dash.png",
-	},
-	"spinning_blade": {
-		"name": "SPINNING BLADE",
-		"weapon": "SWORD SKILL 2",
-		"description": "+20% spin dmg, +12px radius",
-		"icon_path": "res://ASSETS/SKILL ASSETS/Skill Upgrade Icons/Upgrade Icon — Spinning Blade.png",
-	},
-	"ground_impact": {
-		"name": "GROUND IMPACT",
-		"weapon": "SWORD SKILL 3",
-		"description": "+22% slam dmg, +0.15s stun",
-		"icon_path": "res://ASSETS/SKILL ASSETS/Skill Upgrade Icons/Upgrade Icon — Ground Impact.png",
-	},
-	"phantom_vault": {
-		"name": "PHANTOM VAULT",
-		"weapon": "CROSSBOW SKILL 1",
-		"description": "+20% bolt dmg, -6% cooldown",
-		"icon_path": "res://ASSETS/SKILL ASSETS/Skill Upgrade Icons/Upgrade Icon — Phantom Vault.png",
-	},
-	"volley": {
-		"name": "VOLLEY",
-		"weapon": "CROSSBOW SKILL 2",
-		"description": "+18% dmg, +1 bolt every 2 ranks",
-		"icon_path": "res://ASSETS/SKILL ASSETS/Skill Upgrade Icons/Upgrade Icon — Volley.png",
-	},
-	"shadow_shot": {
-		"name": "SHADOW SHOT",
-		"weapon": "CROSSBOW SKILL 3",
-		"description": "+22% dmg, +1 pierce every 2 ranks",
-		"icon_path": "res://ASSETS/SKILL ASSETS/Skill Upgrade Icons/Upgrade Icon — Shadow Shot.png",
-	},
+	"weapon": {"name": "CLASS WEAPON", "description": "+10% class weapon & skill damage", "stat": "weapon_damage_multiplier"},
 }
 
 var points: int = 0
 var souls: int = 0
 var attempts: int = 0
+var player_class: String = "swordsman"
+var first_kill_soul_claimed: bool = false
 var upgrade_levels: Dictionary = {
 	"health": 0,
 	"damage": 0,
 	"speed": 0,
-	"dungeon_edge": 0,
-	"warden_crossbow": 0,
+	"weapon": 0,
 }
-var skill_upgrade_levels: Dictionary = {
-	"rending_dash": 0,
-	"spinning_blade": 0,
-	"ground_impact": 0,
-	"phantom_vault": 0,
-	"volley": 0,
-	"shadow_shot": 0,
-}
+var skill_levels: Dictionary = {}
+var skill_shards: Dictionary = {}
+var equipped_skills: Array[String] = ["", "", ""]
 var echo_records: Array[Dictionary] = []
 var run_active: bool = false
 var music_volume := 1.0
@@ -136,25 +79,42 @@ func _ready() -> void:
 	_load_progress()
 
 
+func get_class_definition() -> Dictionary:
+	return ClassSkillCatalog.get_class_def(player_class)
+
+
 func get_player_stats() -> Dictionary:
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	var weapon_mult := 1.0 + float(int(upgrade_levels.get("weapon", 0))) * WEAPON_DAMAGE_STEP
 	return {
-		"max_health": BASE_MAX_HEALTH + int(upgrade_levels["health"]) * HEALTH_PER_LEVEL,
-		"attack_damage": BASE_ATTACK_DAMAGE + int(upgrade_levels["damage"]) * DAMAGE_PER_LEVEL,
-		"move_speed": BASE_MOVE_SPEED + float(int(upgrade_levels["speed"])) * SPEED_PER_LEVEL,
-		"sword_damage_multiplier": 1.0 + float(int(upgrade_levels["dungeon_edge"])) * WEAPON_DAMAGE_STEP,
-		"crossbow_damage_multiplier": 1.0 + float(int(upgrade_levels["warden_crossbow"])) * WEAPON_DAMAGE_STEP,
-		"skill_upgrades": skill_upgrade_levels.duplicate(true),
+		"player_class": player_class,
+		"max_health": int(cdef["base_health"]) + int(upgrade_levels.get("health", 0)) * HEALTH_PER_LEVEL,
+		"attack_damage": int(cdef["base_damage"]) + int(upgrade_levels.get("damage", 0)) * DAMAGE_PER_LEVEL,
+		"move_speed": float(cdef["base_speed"]) + float(int(upgrade_levels.get("speed", 0))) * SPEED_PER_LEVEL,
+		"damage_reduction": float(cdef.get("damage_reduction", 0.0)),
+		"weapon_damage_multiplier": weapon_mult,
+		"sword_damage_multiplier": weapon_mult,
+		"crossbow_damage_multiplier": weapon_mult,
+		"skill_levels": skill_levels.duplicate(true),
+		"skill_upgrades": skill_levels.duplicate(true),
+		"skill_shards": skill_shards.duplicate(true),
+		"equipped_skills": equipped_skills.duplicate(),
 	}
 
 
 func get_progress_snapshot() -> Dictionary:
 	return {
 		"profile": active_profile_name,
+		"player_class": player_class,
 		"points": points,
 		"souls": souls,
 		"attempts": attempts,
 		"upgrades": upgrade_levels.duplicate(true),
-		"skill_upgrades": skill_upgrade_levels.duplicate(true),
+		"skill_levels": skill_levels.duplicate(true),
+		"skill_upgrades": skill_levels.duplicate(true),
+		"skill_shards": skill_shards.duplicate(true),
+		"equipped_skills": equipped_skills.duplicate(),
+		"first_kill_soul_claimed": first_kill_soul_claimed,
 		"echo_count": echo_records.size(),
 		"entry_tutorial_completed": entry_tutorial_completed,
 	}
@@ -180,6 +140,7 @@ func get_profile_summary(username: String) -> Dictionary:
 	var echo_count: int = (echoes as Array).size() if typeof(echoes) == TYPE_ARRAY else 0
 	return {
 		"username": str(profile.get("username", username)),
+		"player_class": ClassSkillCatalog.normalize_class(str(profile.get("player_class", "swordsman"))),
 		"attempts": int(profile.get("attempts", 0)),
 		"points": int(profile.get("points", 0)),
 		"souls": int(profile.get("souls", 0)),
@@ -220,7 +181,7 @@ func validate_profile_name(username: String) -> String:
 	return ""
 
 
-func create_profile(username: String) -> bool:
+func create_profile(username: String, chosen_class: String = "swordsman") -> bool:
 	var validation_error := validate_profile_name(username)
 	if not validation_error.is_empty():
 		return false
@@ -229,8 +190,9 @@ func create_profile(username: String) -> bool:
 		return false
 
 	var normalized_name := username.strip_edges()
+	var normalized_class := ClassSkillCatalog.normalize_class(chosen_class)
 	var profile_key := _profile_key(normalized_name)
-	_profiles[profile_key] = _empty_profile_data(normalized_name)
+	_profiles[profile_key] = _empty_profile_data(normalized_name, normalized_class)
 	active_profile_name = normalized_name
 	_apply_profile(_profiles[profile_key] as Dictionary)
 	if _save_progress():
@@ -315,38 +277,150 @@ func get_upgrade_cost(upgrade: String) -> int:
 	return maxi(base_cost + level * 5, roundi(raw_cost / 5.0) * 5)
 
 
-func get_skill_upgrade_level(skill_id: String) -> int:
-	if not skill_upgrade_levels.has(skill_id):
-		return 0
-	return int(skill_upgrade_levels[skill_id])
+func get_skill_level(skill_id: String) -> int:
+	return clampi(int(skill_levels.get(skill_id, 0)), 0, ClassSkillCatalog.SKILL_MAX_LEVEL)
 
 
-func is_skill_upgrade_maxed(skill_id: String) -> bool:
-	return SKILL_UPGRADE_DEFINITIONS.has(skill_id) and get_skill_upgrade_level(skill_id) >= SKILL_UPGRADE_MAX_LEVEL
+func get_skill_shards(skill_id: String) -> int:
+	return maxi(0, int(skill_shards.get(skill_id, 0)))
 
 
-func get_skill_upgrade_cost(skill_id: String) -> int:
-	if not SKILL_UPGRADE_DEFINITIONS.has(skill_id):
-		return 0
-	var level := get_skill_upgrade_level(skill_id)
-	if level >= SKILL_UPGRADE_COST_TABLE.size():
-		return int(SKILL_UPGRADE_COST_TABLE[SKILL_UPGRADE_COST_TABLE.size() - 1])
-	return int(SKILL_UPGRADE_COST_TABLE[maxi(0, level)])
+func is_skill_unlocked(skill_id: String) -> bool:
+	return get_skill_level(skill_id) >= 1
 
 
-func purchase_skill_upgrade(skill_id: String) -> bool:
-	if not SKILL_UPGRADE_DEFINITIONS.has(skill_id) or not skill_upgrade_levels.has(skill_id):
-		push_warning("Unknown skill upgrade requested: %s" % skill_id)
+func is_skill_maxed(skill_id: String) -> bool:
+	return get_skill_level(skill_id) >= ClassSkillCatalog.SKILL_MAX_LEVEL
+
+
+func get_skill_shard_upgrade_cost(skill_id: String) -> int:
+	return ClassSkillCatalog.get_shard_upgrade_cost(get_skill_level(skill_id))
+
+
+func can_upgrade_skill(skill_id: String) -> bool:
+	var lv := get_skill_level(skill_id)
+	if lv < 1 or lv >= ClassSkillCatalog.SKILL_MAX_LEVEL:
 		return false
-	if is_skill_upgrade_maxed(skill_id):
+	var cost := ClassSkillCatalog.get_shard_upgrade_cost(lv)
+	return cost > 0 and get_skill_shards(skill_id) >= cost
+
+
+func upgrade_skill_with_shards(skill_id: String) -> bool:
+	if not ClassSkillCatalog.SKILLS.has(skill_id):
 		return false
-	var cost := get_skill_upgrade_cost(skill_id)
-	if souls < cost:
+	if not can_upgrade_skill(skill_id):
 		return false
-	souls -= cost
-	skill_upgrade_levels[skill_id] = int(skill_upgrade_levels[skill_id]) + 1
+	var lv := get_skill_level(skill_id)
+	var cost := ClassSkillCatalog.get_shard_upgrade_cost(lv)
+	skill_shards[skill_id] = maxi(0, get_skill_shards(skill_id) - cost)
+	skill_levels[skill_id] = lv + 1
 	_save_progress()
 	progression_changed.emit()
+	return true
+
+
+func get_gacha_cost(draw_count: int) -> int:
+	if draw_count >= ClassSkillCatalog.GACHA_MULTI_COUNT:
+		return ClassSkillCatalog.GACHA_MULTI_COST
+	return ClassSkillCatalog.GACHA_SINGLE_COST * maxi(1, draw_count)
+
+
+func can_afford_gacha(draw_count: int) -> bool:
+	return souls >= get_gacha_cost(draw_count)
+
+
+func pull_gacha(draw_count: int = 1) -> Array[Dictionary]:
+	var count := ClassSkillCatalog.GACHA_MULTI_COUNT if draw_count >= ClassSkillCatalog.GACHA_MULTI_COUNT else 1
+	var cost := get_gacha_cost(count)
+	if souls < cost:
+		return []
+	souls -= cost
+	var results: Array[Dictionary] = []
+	var has_rare_plus := false
+	for i in range(count):
+		var guarantee := (count >= ClassSkillCatalog.GACHA_MULTI_COUNT and i == count - 1 and not has_rare_plus)
+		var sid := ClassSkillCatalog.roll_gacha_skill_id(player_class, guarantee)
+		var sdef := ClassSkillCatalog.get_skill_def(sid)
+		var rarity := str(sdef.get("rarity", "common"))
+		if rarity != "common":
+			has_rare_plus = true
+		var cur_level := get_skill_level(sid)
+		var is_new := cur_level == 0
+		var shards_gained := 0
+		if is_new:
+			skill_levels[sid] = 1
+			# Auto-equip into the first open loadout slot if available
+			for slot_i in range(ClassSkillCatalog.EQUIP_SLOT_COUNT):
+				if equipped_skills[slot_i].is_empty():
+					equipped_skills[slot_i] = sid
+					break
+		else:
+			shards_gained = ClassSkillCatalog.get_duplicate_shards(rarity)
+			skill_shards[sid] = get_skill_shards(sid) + shards_gained
+		results.append({
+			"skill_id": sid,
+			"name": str(sdef.get("name", sid)),
+			"rarity": rarity,
+			"is_new": is_new,
+			"shards_gained": shards_gained,
+			"new_level": get_skill_level(sid),
+			"total_shards": get_skill_shards(sid),
+		})
+	_save_progress()
+	progression_changed.emit()
+	return results
+
+
+func get_equipped_skills() -> Array[String]:
+	return equipped_skills.duplicate()
+
+
+func get_equipped_slot_of(skill_id: String) -> int:
+	return equipped_skills.find(skill_id)
+
+
+func equip_skill(skill_id: String, slot_index: int = -1) -> bool:
+	if not is_skill_unlocked(skill_id):
+		return false
+	var sdef := ClassSkillCatalog.get_skill_def(skill_id)
+	if sdef.is_empty() or str(sdef.get("class_id", "")) != player_class:
+		return false
+	var existing := equipped_skills.find(skill_id)
+	var target_slot := slot_index
+	if target_slot < 0 or target_slot >= ClassSkillCatalog.EQUIP_SLOT_COUNT:
+		if existing >= 0:
+			return true
+		target_slot = equipped_skills.find("")
+		if target_slot < 0:
+			target_slot = ClassSkillCatalog.EQUIP_SLOT_COUNT - 1
+	if existing >= 0 and existing != target_slot:
+		equipped_skills[existing] = equipped_skills[target_slot]
+	equipped_skills[target_slot] = skill_id
+	_save_progress()
+	progression_changed.emit()
+	return true
+
+
+func unequip_skill_slot(slot_index: int) -> bool:
+	if slot_index < 0 or slot_index >= ClassSkillCatalog.EQUIP_SLOT_COUNT:
+		return false
+	if equipped_skills[slot_index].is_empty():
+		return false
+	equipped_skills[slot_index] = ""
+	_save_progress()
+	progression_changed.emit()
+	return true
+
+
+func should_guarantee_first_kill_soul() -> bool:
+	return run_active and attempts <= 1 and not first_kill_soul_claimed
+
+
+func claim_first_kill_soul_guarantee() -> bool:
+	if not should_guarantee_first_kill_soul():
+		return false
+	first_kill_soul_claimed = true
+	_save_progress()
 	return true
 
 
@@ -440,18 +514,21 @@ func finish_run(completed: bool, run_record: Dictionary) -> void:
 
 
 func purchase_upgrade(upgrade: String) -> bool:
-	if not UPGRADE_COSTS.has(upgrade) or not upgrade_levels.has(upgrade):
+	var key := upgrade
+	if key == "dungeon_edge" or key == "warden_crossbow":
+		key = "weapon"
+	if not UPGRADE_COSTS.has(key) or not upgrade_levels.has(key):
 		push_warning("Unknown permanent upgrade requested: %s" % upgrade)
 		return false
-	if is_upgrade_maxed(upgrade):
+	if is_upgrade_maxed(key):
 		return false
 
-	var cost := get_upgrade_cost(upgrade)
+	var cost := get_upgrade_cost(key)
 	if points < cost:
 		return false
 
 	points -= cost
-	upgrade_levels[upgrade] = int(upgrade_levels[upgrade]) + 1
+	upgrade_levels[key] = int(upgrade_levels[key]) + 1
 	_save_progress()
 	progression_changed.emit()
 	return true
@@ -508,11 +585,11 @@ func _load_progress() -> void:
 
 	var legacy_data := {
 		"username": LEGACY_PROFILE_NAME,
+		"player_class": "swordsman",
 		"points": config.get_value("progress", "points", 0),
 		"souls": config.get_value("progress", "souls", 0),
 		"attempts": config.get_value("progress", "attempts", 0),
 		"upgrades": config.get_value("progress", "upgrades", {}),
-		"skill_upgrades": config.get_value("progress", "skill_upgrades", {}),
 		"echoes": config.get_value("history", "echoes", []),
 	}
 	_profiles[_profile_key(LEGACY_PROFILE_NAME)] = _sanitize_profile_data(LEGACY_PROFILE_NAME, legacy_data)
@@ -523,41 +600,77 @@ func _profile_key(username: String) -> String:
 	return username.strip_edges().to_lower()
 
 
-func _empty_profile_data(username: String) -> Dictionary:
+func _empty_profile_data(username: String, chosen_class: String = "swordsman") -> Dictionary:
 	var empty_upgrades: Dictionary = {}
-	for key in upgrade_levels:
+	for key in UPGRADE_COSTS:
 		empty_upgrades[key] = 0
-	var empty_skill_upgrades: Dictionary = {}
-	for key in skill_upgrade_levels:
-		empty_skill_upgrades[key] = 0
 	return {
 		"username": username,
+		"player_class": ClassSkillCatalog.normalize_class(chosen_class),
 		"points": 0,
 		"souls": 0,
 		"attempts": 0,
 		"upgrades": empty_upgrades,
-		"skill_upgrades": empty_skill_upgrades,
+		"skill_levels": {},
+		"skill_shards": {},
+		"equipped_skills": ["", "", ""],
+		"first_kill_soul_claimed": false,
 		"echoes": [],
 		"entry_tutorial_completed": false,
 	}
 
 
 func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
+	var safe_class := ClassSkillCatalog.normalize_class(str(source.get("player_class", "swordsman")))
 	var safe_upgrades: Dictionary = {}
 	var loaded_upgrades: Variant = source.get("upgrades", {})
-	for key in upgrade_levels:
+	for key in UPGRADE_COSTS:
 		var level := 0
 		if typeof(loaded_upgrades) == TYPE_DICTIONARY:
-			level = int(loaded_upgrades.get(key, 0))
+			var up_dict := loaded_upgrades as Dictionary
+			if key == "weapon":
+				level = maxi(
+					int(up_dict.get("weapon", 0)),
+					maxi(int(up_dict.get("dungeon_edge", 0)), int(up_dict.get("warden_crossbow", 0)))
+				)
+			else:
+				level = int(up_dict.get(key, 0))
 		safe_upgrades[key] = clampi(level, 0, int(UPGRADE_MAX_LEVELS[key]))
 
-	var safe_skill_upgrades: Dictionary = {}
-	var loaded_skill_upgrades: Variant = source.get("skill_upgrades", {})
-	for key in skill_upgrade_levels:
-		var slevel := 0
-		if typeof(loaded_skill_upgrades) == TYPE_DICTIONARY:
-			slevel = int(loaded_skill_upgrades.get(key, 0))
-		safe_skill_upgrades[key] = clampi(slevel, 0, SKILL_UPGRADE_MAX_LEVEL)
+	var safe_skill_levels: Dictionary = {}
+	var loaded_skill_levels: Variant = source.get("skill_levels", {})
+	if typeof(loaded_skill_levels) == TYPE_DICTIONARY:
+		for raw_sid in (loaded_skill_levels as Dictionary).keys():
+			var sid := str(raw_sid)
+			if ClassSkillCatalog.SKILLS.has(sid):
+				var lv := clampi(int((loaded_skill_levels as Dictionary)[raw_sid]), 0, ClassSkillCatalog.SKILL_MAX_LEVEL)
+				if lv > 0:
+					safe_skill_levels[sid] = lv
+
+	var safe_skill_shards: Dictionary = {}
+	var loaded_shards: Variant = source.get("skill_shards", {})
+	if typeof(loaded_shards) == TYPE_DICTIONARY:
+		for raw_sid in (loaded_shards as Dictionary).keys():
+			var sid := str(raw_sid)
+			if ClassSkillCatalog.SKILLS.has(sid):
+				var sh := maxi(0, int((loaded_shards as Dictionary)[raw_sid]))
+				if sh > 0:
+					safe_skill_shards[sid] = sh
+
+	var safe_equipped: Array[String] = ["", "", ""]
+	var loaded_equipped: Variant = source.get("equipped_skills", ["", "", ""])
+	if typeof(loaded_equipped) == TYPE_ARRAY:
+		var seen: Dictionary = {}
+		for idx in range(mini(ClassSkillCatalog.EQUIP_SLOT_COUNT, (loaded_equipped as Array).size())):
+			var sid := str((loaded_equipped as Array)[idx])
+			if (
+				not sid.is_empty()
+				and not seen.has(sid)
+				and safe_skill_levels.get(sid, 0) >= 1
+				and str(ClassSkillCatalog.get_skill_def(sid).get("class_id", "")) == safe_class
+			):
+				safe_equipped[idx] = sid
+				seen[sid] = true
 
 	var safe_echoes: Array[Dictionary] = []
 	var loaded_records: Variant = source.get("echoes", [])
@@ -569,14 +682,19 @@ func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
 			if not record.is_empty():
 				safe_echoes.append(record)
 	var saved_tutorial_state: Variant = source.get("entry_tutorial_completed", false)
+	var saved_first_kill: Variant = source.get("first_kill_soul_claimed", false)
 
 	return {
 		"username": username,
+		"player_class": safe_class,
 		"points": maxi(0, int(source.get("points", 0))),
 		"souls": maxi(0, int(source.get("souls", 0))),
 		"attempts": maxi(0, int(source.get("attempts", 0))),
 		"upgrades": safe_upgrades,
-		"skill_upgrades": safe_skill_upgrades,
+		"skill_levels": safe_skill_levels,
+		"skill_shards": safe_skill_shards,
+		"equipped_skills": safe_equipped,
+		"first_kill_soul_claimed": bool(saved_first_kill) if typeof(saved_first_kill) == TYPE_BOOL else false,
 		"echoes": safe_echoes,
 		"entry_tutorial_completed": (
 			bool(saved_tutorial_state) if typeof(saved_tutorial_state) == TYPE_BOOL else false
@@ -585,15 +703,29 @@ func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
 
 
 func _apply_profile(profile: Dictionary) -> void:
+	player_class = ClassSkillCatalog.normalize_class(str(profile.get("player_class", "swordsman")))
 	points = int(profile.get("points", 0))
 	souls = int(profile.get("souls", 0))
 	attempts = int(profile.get("attempts", 0))
+	first_kill_soul_claimed = bool(profile.get("first_kill_soul_claimed", false))
 	var saved_upgrades: Variant = profile.get("upgrades", {})
 	for key in upgrade_levels:
 		upgrade_levels[key] = int(saved_upgrades.get(key, 0)) if typeof(saved_upgrades) == TYPE_DICTIONARY else 0
-	var saved_skill_upgrades: Variant = profile.get("skill_upgrades", {})
-	for key in skill_upgrade_levels:
-		skill_upgrade_levels[key] = int(saved_skill_upgrades.get(key, 0)) if typeof(saved_skill_upgrades) == TYPE_DICTIONARY else 0
+	skill_levels.clear()
+	var saved_sl: Variant = profile.get("skill_levels", {})
+	if typeof(saved_sl) == TYPE_DICTIONARY:
+		for k in (saved_sl as Dictionary).keys():
+			skill_levels[str(k)] = int((saved_sl as Dictionary)[k])
+	skill_shards.clear()
+	var saved_sh: Variant = profile.get("skill_shards", {})
+	if typeof(saved_sh) == TYPE_DICTIONARY:
+		for k in (saved_sh as Dictionary).keys():
+			skill_shards[str(k)] = int((saved_sh as Dictionary)[k])
+	equipped_skills = ["", "", ""]
+	var saved_eq: Variant = profile.get("equipped_skills", ["", "", ""])
+	if typeof(saved_eq) == TYPE_ARRAY:
+		for i in range(mini(ClassSkillCatalog.EQUIP_SLOT_COUNT, (saved_eq as Array).size())):
+			equipped_skills[i] = str((saved_eq as Array)[i])
 	echo_records.clear()
 	var saved_echoes: Variant = profile.get("echoes", [])
 	if typeof(saved_echoes) == TYPE_ARRAY:
@@ -608,13 +740,16 @@ func _apply_profile(profile: Dictionary) -> void:
 
 
 func _reset_progress() -> void:
+	player_class = "swordsman"
 	points = 0
 	souls = 0
 	attempts = 0
+	first_kill_soul_claimed = false
 	for key in upgrade_levels:
 		upgrade_levels[key] = 0
-	for key in skill_upgrade_levels:
-		skill_upgrade_levels[key] = 0
+	skill_levels.clear()
+	skill_shards.clear()
+	equipped_skills = ["", "", ""]
 	echo_records.clear()
 	entry_tutorial_completed = false
 	run_active = false
@@ -661,25 +796,25 @@ func _sanitize_snapshot(source: Dictionary) -> Dictionary:
 	if not source.has("max_health") or not source.has("attack_damage") or not source.has("move_speed"):
 		return {}
 
-	var raw_weapons: Variant = source.get("weapon_archetypes", ["dungeon_edge", "warden_crossbow"])
-	if typeof(raw_weapons) != TYPE_ARRAY:
-		return {}
+	var raw_weapons: Variant = source.get("weapon_archetypes", ["dungeon_edge"])
 	var weapon_archetypes: Array[String] = []
-	for item in raw_weapons:
-		var weapon_id := str(item)
-		if weapon_id in ["dungeon_edge", "warden_crossbow"] and weapon_id not in weapon_archetypes:
-			weapon_archetypes.append(weapon_id)
+	if typeof(raw_weapons) == TYPE_ARRAY:
+		for item in raw_weapons:
+			var weapon_id := str(item)
+			if not weapon_id.is_empty() and weapon_id not in weapon_archetypes:
+				weapon_archetypes.append(weapon_id)
 	if weapon_archetypes.is_empty():
-		return {}
+		weapon_archetypes.append("dungeon_edge")
 
 	var safe_skills: Dictionary = {}
 	var raw_skills: Variant = source.get("skill_upgrades", {})
 	if typeof(raw_skills) == TYPE_DICTIONARY:
-		for key in skill_upgrade_levels:
-			safe_skills[key] = clampi(int(raw_skills.get(key, 0)), 0, SKILL_UPGRADE_MAX_LEVEL)
+		for key in (raw_skills as Dictionary).keys():
+			safe_skills[str(key)] = clampi(int((raw_skills as Dictionary)[key]), 0, ClassSkillCatalog.SKILL_MAX_LEVEL)
 
 	return {
 		"label": str(source.get("label", "ECHO")),
+		"player_class": ClassSkillCatalog.normalize_class(str(source.get("player_class", "swordsman"))),
 		"max_health": clampi(int(source["max_health"]), 1, 2000),
 		"attack_damage": clampi(int(source["attack_damage"]), 1, 500),
 		"move_speed": clampf(float(source["move_speed"]), 80.0, 400.0),
@@ -694,11 +829,15 @@ func _save_progress() -> bool:
 	if not active_profile_name.is_empty():
 		_profiles[_profile_key(active_profile_name)] = {
 			"username": active_profile_name,
+			"player_class": player_class,
 			"points": points,
 			"souls": souls,
 			"attempts": attempts,
 			"upgrades": upgrade_levels.duplicate(true),
-			"skill_upgrades": skill_upgrade_levels.duplicate(true),
+			"skill_levels": skill_levels.duplicate(true),
+			"skill_shards": skill_shards.duplicate(true),
+			"equipped_skills": equipped_skills.duplicate(),
+			"first_kill_soul_claimed": first_kill_soul_claimed,
 			"echoes": echo_records.duplicate(true),
 			"entry_tutorial_completed": entry_tutorial_completed,
 		}

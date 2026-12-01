@@ -54,7 +54,11 @@ var _skill_key_badges: Array[Panel] = []
 var _skill_name_labels: Array[Label] = []
 var _skill_ready_flashes: Array[ColorRect] = []
 var _skill_buttons: Array[Button] = []
-var _active_weapon_id: StringName = &"dungeon_edge"
+var _active_weapon_id: StringName = &"swordsman_blade"
+var _player_class: String = "swordsman"
+var _equipped_skills: Array[String] = ["", "", ""]
+var _slot_cooldowns: Array[float] = [0.0, 0.0, 0.0]
+var _slot_max_cooldowns: Array[float] = [1.0, 1.0, 1.0]
 var _skill_cooldowns_by_weapon: Dictionary = {
 	&"dungeon_edge": [0.0, 0.0, 0.0],
 	&"warden_crossbow": [0.0, 0.0, 0.0],
@@ -122,7 +126,6 @@ func _ready() -> void:
 	_touch_controls.name = "TouchControls"
 	_screen.add_child(_touch_controls)
 	_touch_controls.attack_pressed.connect(func() -> void: attack_pressed.emit())
-	_touch_controls.weapon_switch_pressed.connect(func() -> void: weapon_switch_pressed.emit())
 	_touch_controls.dodge_pressed.connect(func() -> void: dodge_pressed.emit())
 	_touch_controls.interact_pressed.connect(func() -> void: interact_pressed.emit())
 
@@ -185,7 +188,7 @@ func _build_top_left_vitals_overlay() -> void:
 	_apply_label_shadow(_weapon_label, Color(0.0, 0.0, 0.0, 0.88), 1)
 	_weapon_pill.add_child(_weapon_label)
 
-	_weapon_swap_hint = _create_hud_value("WeaponSwapHint", "[Q]", 11, Color("bfa88f"))
+	_weapon_swap_hint = _create_hud_value("WeaponSwapHint", "SWORDSMAN", 10, Color("e6c8a8"))
 	_weapon_swap_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_apply_label_shadow(_weapon_swap_hint, Color(0.0, 0.0, 0.0, 0.85), 1)
 	_weapon_pill.add_child(_weapon_swap_hint)
@@ -467,11 +470,9 @@ func _build_skill_bar() -> void:
 func _update_skill_bar_theme() -> void:
 	if _skill_bar_frame == null:
 		return
-	var tint := (
-		Color(0.86, 1.0, 0.96, 0.94)
-		if _active_weapon_id == &"warden_crossbow"
-		else Color(1.0, 0.93, 0.95, 0.94)
-	)
+	var cdef := ClassSkillCatalog.get_class_def(_player_class)
+	var accent: Color = cdef.get("accent", Color("ff4c64"))
+	var tint := Color(0.75 + accent.r * 0.25, 0.75 + accent.g * 0.25, 0.75 + accent.b * 0.25, 0.94)
 	var frame_style := _make_pill_stylebox(tint, 0.0, 0.0)
 	_skill_bar_frame.add_theme_stylebox_override("panel", frame_style)
 
@@ -608,19 +609,17 @@ func _process(delta: float) -> void:
 		_boss_chip_ratio = maxf(_boss_health_ratio, _boss_chip_ratio - delta * 0.45)
 		_boss_chip_fill.size.x = _boss_track.size.x * _boss_chip_ratio
 
-	# Smooth real-time skill cooldown sweeps on the active weapon bar
-	var active_cooldowns: Array = _skill_cooldowns_by_weapon.get(_active_weapon_id, [0.0, 0.0, 0.0])
+	# Smooth real-time skill cooldown sweeps on the equipped 3-slot skill bar
 	var needs_skill_refresh := false
-	for skill_index in range(mini(active_cooldowns.size(), _skill_icons.size())):
-		var current_cd := float(active_cooldowns[skill_index])
+	for skill_index in range(mini(_slot_cooldowns.size(), _skill_icons.size())):
+		var current_cd := float(_slot_cooldowns[skill_index])
 		if current_cd > 0.0:
 			var next_cd := maxf(0.0, current_cd - delta)
-			active_cooldowns[skill_index] = next_cd
+			_slot_cooldowns[skill_index] = next_cd
 			needs_skill_refresh = true
 			if next_cd == 0.0:
 				_trigger_skill_ready_flash(skill_index)
 	if needs_skill_refresh:
-		_skill_cooldowns_by_weapon[_active_weapon_id] = active_cooldowns
 		_update_skill_cooldown_visuals()
 
 	# Fade damage/heal vignette flashes and low-health heartbeat edge & medallion pulse
@@ -720,19 +719,49 @@ func hide_floor_transition() -> void:
 	await _floor_transition.hide_floor_cutscene()
 
 
+func set_class_loadout(player_class: String, equipped: Array[String], skill_levels: Dictionary) -> void:
+	_player_class = ClassSkillCatalog.normalize_class(player_class)
+	_equipped_skills = ["", "", ""]
+	for i in range(mini(3, equipped.size())):
+		_equipped_skills[i] = str(equipped[i])
+	_skill_unlock_levels = skill_levels.duplicate(true)
+	var cdef := ClassSkillCatalog.get_class_def(_player_class)
+	_active_weapon_id = cdef["weapon_id"] as StringName
+	if _weapon_label != null:
+		_weapon_label.text = str(cdef["weapon_name"])
+		_weapon_label.add_theme_color_override("font_color", (cdef["secondary"] as Color))
+	if _weapon_swap_hint != null:
+		_weapon_swap_hint.text = str(cdef["name"])
+		_weapon_swap_hint.add_theme_color_override("font_color", (cdef["accent"] as Color))
+	if _weapon_icon != null:
+		var emblem := load(str(cdef["emblem_path"])) as Texture2D
+		if emblem != null:
+			_weapon_icon.texture = emblem
+	if _touch_controls != null:
+		_touch_controls.set_weapon(_active_weapon_id)
+	for i in range(3):
+		var sid := _equipped_skills[i]
+		if not sid.is_empty():
+			var sdef := ClassSkillCatalog.get_skill_def(sid)
+			_slot_max_cooldowns[i] = maxf(0.5, float(sdef.get("cooldown", 4.0)))
+		else:
+			_slot_max_cooldowns[i] = 1.0
+	_update_skill_bar_theme()
+	_update_skill_slots()
+
+
 func set_weapon(display_name: String, weapon_id: StringName) -> void:
 	_active_weapon_id = weapon_id
+	var cdef := ClassSkillCatalog.get_class_def(_player_class)
 	if _weapon_label != null:
 		_weapon_label.text = display_name.to_upper()
-		_weapon_label.add_theme_color_override(
-			"font_color",
-			Color("a7f4de") if weapon_id == &"warden_crossbow" else Color("f3dde2")
-		)
+		_weapon_label.add_theme_color_override("font_color", (cdef["secondary"] as Color))
+	if _weapon_swap_hint != null:
+		_weapon_swap_hint.text = str(cdef["name"])
 	if _weapon_icon != null:
-		var icon_texture := AtlasTexture.new()
-		icon_texture.atlas = WEAPON_ICON_ATLAS
-		icon_texture.region = WEAPON_ICON_REGIONS.get(weapon_id, WEAPON_ICON_REGIONS[&"dungeon_edge"])
-		_weapon_icon.texture = icon_texture
+		var emblem := load(str(cdef["emblem_path"])) as Texture2D
+		if emblem != null:
+			_weapon_icon.texture = emblem
 	if _touch_controls != null:
 		_touch_controls.set_weapon(weapon_id)
 	_update_skill_bar_theme()
@@ -746,14 +775,9 @@ func set_skill_unlocks(skill_levels: Dictionary) -> void:
 
 func set_skill_state(weapon_id: StringName, cooldowns: Array[float]) -> void:
 	_skill_cooldowns_by_weapon[weapon_id] = cooldowns.duplicate()
-	var definitions := RunnerController.get_skill_definitions(weapon_id)
-	var max_cds: Array[float] = []
-	for definition in definitions:
-		max_cds.append(maxf(0.1, float(definition.get("cooldown", 1.0))))
-	if not max_cds.is_empty():
-		_skill_max_cooldowns_by_weapon[weapon_id] = max_cds
-	if weapon_id == _active_weapon_id:
-		_update_skill_slots()
+	for i in range(mini(3, cooldowns.size())):
+		_slot_cooldowns[i] = float(cooldowns[i])
+	_update_skill_cooldown_visuals()
 
 
 func get_touch_controls() -> TouchControls:
@@ -917,46 +941,47 @@ func _layout_toast_banner(viewport_size: Vector2) -> void:
 func _update_skill_slots() -> void:
 	if _skill_icons.is_empty():
 		return
-	var definitions := RunnerController.get_skill_definitions(_active_weapon_id)
-	var accent: Color = SKILL_SLOT_ACCENTS.get(_active_weapon_id, Color("ff4c64"))
+	var cdef := ClassSkillCatalog.get_class_def(_player_class)
+	var class_accent: Color = cdef.get("accent", Color("ff4c64"))
 	for skill_index in range(_skill_icons.size()):
-		if skill_index >= definitions.size():
-			continue
-		var definition: Dictionary = definitions[skill_index]
-		if definition.has("icon_texture") and definition["icon_texture"] is Texture2D:
-			_skill_icons[skill_index].texture = definition["icon_texture"] as Texture2D
-		else:
-			var icon_texture := AtlasTexture.new()
-			icon_texture.atlas = SKILL_ICON_ATLAS
-			icon_texture.region = definition["icon"]
-			_skill_icons[skill_index].texture = icon_texture
+		var sid := _equipped_skills[skill_index] if skill_index < _equipped_skills.size() else ""
+		var sdef := ClassSkillCatalog.get_skill_def(sid) if not sid.is_empty() else {}
 		var slot := _skill_slots[skill_index]
-		var skill_name := str(definition["name"])
-		slot.tooltip_text = "%s (Key %d)" % [skill_name, skill_index + 1]
-		if skill_index < _skill_buttons.size():
-			_skill_buttons[skill_index].tooltip_text = slot.tooltip_text
-		if skill_index < _skill_name_labels.size():
-			_skill_name_labels[skill_index].text = skill_name
+		if sdef.is_empty():
+			_skill_icons[skill_index].texture = null
+			slot.tooltip_text = "Empty Skill Slot %d — Summon & equip skills in the Forge" % (skill_index + 1)
+			if skill_index < _skill_buttons.size():
+				_skill_buttons[skill_index].tooltip_text = slot.tooltip_text
+			if skill_index < _skill_name_labels.size():
+				_skill_name_labels[skill_index].text = "EMPTY"
+		else:
+			var icon_tex := load(ClassSkillCatalog.get_skill_icon_path(sid)) as Texture2D
+			_skill_icons[skill_index].texture = icon_tex
+			var skill_name := str(sdef["name"])
+			var lv := maxi(1, int(_skill_unlock_levels.get(sid, 1)))
+			slot.tooltip_text = "%s (LV.%d · Key %d) — %s" % [skill_name, lv, skill_index + 1, str(sdef.get("description", ""))]
+			if skill_index < _skill_buttons.size():
+				_skill_buttons[skill_index].tooltip_text = slot.tooltip_text
+			if skill_index < _skill_name_labels.size():
+				_skill_name_labels[skill_index].text = skill_name
 		if skill_index < _skill_key_badges.size():
 			var badge_style := _skill_key_badges[skill_index].get_theme_stylebox("panel") as StyleBoxFlat
 			if badge_style != null:
-				badge_style.border_color = accent
+				badge_style.border_color = class_accent
 	_update_skill_cooldown_visuals()
 
 
 func _update_skill_cooldown_visuals() -> void:
 	if _skill_icons.is_empty():
 		return
-	var definitions := RunnerController.get_skill_definitions(_active_weapon_id)
-	var cooldowns: Array = _skill_cooldowns_by_weapon.get(_active_weapon_id, [0.0, 0.0, 0.0])
-	var max_cds: Array = _skill_max_cooldowns_by_weapon.get(_active_weapon_id, [1.0, 1.0, 1.0])
-	var accent: Color = SKILL_SLOT_ACCENTS.get(_active_weapon_id, Color("ff4c64"))
+	var cdef := ClassSkillCatalog.get_class_def(_player_class)
+	var accent: Color = cdef.get("accent", Color("ff4c64"))
 	var s := get_viewport().get_visible_rect().size.x / 1280.0
 	for skill_index in range(_skill_icons.size()):
-		var skill_id_str := str(definitions[skill_index]["id"]) if skill_index < definitions.size() else ""
-		var unlocked := int(_skill_unlock_levels.get(skill_id_str, 0)) > 0
-		var remaining := float(cooldowns[skill_index]) if skill_index < cooldowns.size() else 0.0
-		var max_cd := maxf(0.1, float(max_cds[skill_index]) if skill_index < max_cds.size() else 1.0)
+		var sid := _equipped_skills[skill_index] if skill_index < _equipped_skills.size() else ""
+		var unlocked := not sid.is_empty() and int(_skill_unlock_levels.get(sid, 0)) > 0
+		var remaining := float(_slot_cooldowns[skill_index]) if skill_index < _slot_cooldowns.size() else 0.0
+		var max_cd := maxf(0.1, float(_slot_max_cooldowns[skill_index]) if skill_index < _slot_max_cooldowns.size() else 1.0)
 		var on_cooldown := remaining > 0.0
 		var overlay := _skill_cooldown_overlays[skill_index]
 		var icon := _skill_icons[skill_index]
@@ -968,12 +993,12 @@ func _update_skill_cooldown_visuals() -> void:
 			icon.modulate = Color(0.32, 0.30, 0.38, 0.82)
 			_skill_slots[skill_index].color = Color("16121c")
 			_skill_cooldown_labels[skill_index].visible = true
-			_skill_cooldown_labels[skill_index].text = "LOCKED"
+			_skill_cooldown_labels[skill_index].text = "EMPTY"
 			_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
 			_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("96a6b8"))
-			if skill_index < _skill_buttons.size():
-				_skill_buttons[skill_index].tooltip_text = "%s — LOCKED (Unlock with Souls in Forge)" % str(definitions[skill_index]["name"])
 			continue
+		var sdef := ClassSkillCatalog.get_skill_def(sid)
+		var rar_color: Color = ClassSkillCatalog.RARITY_COLORS.get(str(sdef.get("rarity", "common")), accent)
 		overlay.color = Color(0.02, 0.015, 0.035, 0.78)
 		overlay.visible = on_cooldown
 		if on_cooldown:
@@ -982,7 +1007,7 @@ func _update_skill_cooldown_visuals() -> void:
 			overlay.position = Vector2(icon.position.x, icon.position.y + (icon.size.y - sweep_h))
 			overlay.size = Vector2(icon.size.x, sweep_h)
 		icon.modulate = Color(0.58, 0.56, 0.62, 1.0) if on_cooldown else Color.WHITE
-		_skill_slots[skill_index].color = Color("181018") if on_cooldown else accent.darkened(0.45)
+		_skill_slots[skill_index].color = Color("181018") if on_cooldown else rar_color.darkened(0.35)
 		_skill_cooldown_labels[skill_index].visible = on_cooldown
 		_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(17.0 * s)))
 		_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("fff3db"))

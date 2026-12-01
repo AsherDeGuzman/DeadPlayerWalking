@@ -7,4 +7,5 @@ floor_name = "Upper Dungeon"
 room_count = 2
 base_enemy_count = 4
 healing_room_index = 0
+boss_id = &"frost_matriarch"
 theme_color = Color(0.14902, 0.2, 0.219608, 1)

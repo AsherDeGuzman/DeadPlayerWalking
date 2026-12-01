@@ -8,6 +8,7 @@ signal exit_entered
 signal potion_collected(stack_count: int)
 signal scrap_collected(amount: int)
 signal soul_collected(amount: int)
+signal first_kill_soul_claimed
 signal chest_spawned
 signal boss_encounter_started(boss: DungeonBoss)
 signal boss_health_changed(boss_name: String, current: int, maximum: int)
@@ -18,8 +19,8 @@ const GOLD_SCRAP_SCENE := preload("res://scenes/dungeon/gold_scrap_pickup.tscn")
 const SOUL_PICKUP_SCENE := preload("res://scenes/dungeon/soul_pickup.tscn")
 const ORDINARY_ENEMY_SCRAP_VALUE := 5
 const PREVIOUS_SELF_SCRAP_DROPS := 3
-const SOUL_DROP_CHANCE := 0.10
-const FLOOR_10_ELITE_SOUL_DROP_CHANCE := 0.25
+const SOUL_DROP_CHANCE := 0.40
+const FLOOR_10_ELITE_SOUL_DROP_CHANCE := 0.55
 const CHEST_SPAWN_POSITION := Vector2(640.0, 355.0)
 const BOSS_ARENA_BACKGROUND := preload("res://ASSETS/Floor 5 Reveal Cutscenes/Asset 50 — Floor 5 boss arena background.png")
 const BOSS_ROOM_ENTRANCE_SHEET := preload("res://ASSETS/DUNGEON ENVIRONMENT ASSETS/Asset 32 — Dungeon entrances and exits.png")
@@ -59,6 +60,8 @@ const REVIVAL_ANIMATION_COLUMNS := 3
 const REVIVAL_ANIMATION_FPS := 7.2
 const AUTHORED_ECHO_SLOT_COUNT := 3
 const ECHO_GRAVE_SCENE := preload("res://scenes/dungeon/echo_grave.tscn")
+const SUMMON_PORTAL_VFX_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Summon Portal VFX Sheet.png")
+const MAX_BOSS_SUMMONED_MINIONS := 4
 const ROOM_OBSTACLE_LAYOUTS := [
 	[],
 	[Rect2(256.0, 284.0, 112.0, 30.0), Rect2(912.0, 390.0, 112.0, 30.0)],
@@ -77,6 +80,7 @@ static var _locked_door_effect_texture: AtlasTexture
 static var _open_door_effect_texture: AtlasTexture
 static var _wall_torch_texture: AtlasTexture
 static var _revival_frames: SpriteFrames
+static var _summon_portal_frames: SpriteFrames
 
 var floor_definition: FloorDefinition
 var room_index := 0
@@ -89,6 +93,7 @@ var echo_records: Array[Dictionary] = []
 var echo_snapshot: Dictionary = {}
 var _remaining_enemies := 0
 var _is_cleared := false
+var guarantee_first_kill_soul := false
 var _encounter_state := EncounterState.COMBAT
 var _exit_gate: StaticBody2D
 var _exit_door_sprite: Sprite2D
@@ -96,9 +101,17 @@ var _enemy_container: Node2D
 var _world_geometry: Node2D
 var _layout_index := -1
 var _obstacle_rects: Array[Rect2] = []
+var _obstacle_collider_rects: Array[Rect2] = []
+var _nav_grid: AStarGrid2D
 var _map_profile: Dictionary = {}
 var _playable_polygon: PackedVector2Array = PackedVector2Array()
 var _is_initialized := false
+
+const NAV_CELL_SIZE := 32.0
+const NAV_COLS := 40
+const NAV_ROWS := 23
+const NAV_WALL_CLEARANCE := 20.0
+const NAV_OBSTACLE_CLEARANCE := 22.0
 
 
 func configure(
@@ -273,14 +286,114 @@ func _spawn_boss() -> void:
 	boss.visible = true
 	boss.get_node("CollisionShape2D").set_deferred("disabled", false)
 	var source_snapshot := echo_snapshot if not echo_snapshot.is_empty() else player.build_run_record()
-	boss.configure(player, source_snapshot, floor_definition.boss_id == &"hollow_warden", floor_definition.floor_number)
+	boss.configure(
+		player,
+		source_snapshot,
+		floor_definition.boss_id == &"hollow_warden",
+		floor_definition.floor_number,
+		floor_definition.boss_id
+	)
 	if not boss.health_changed.is_connected(_on_boss_health_changed):
 		boss.health_changed.connect(_on_boss_health_changed)
 	if not boss.defeated.is_connected(_on_boss_defeated):
 		boss.defeated.connect(_on_boss_defeated)
+	if not boss.summon_minions_requested.is_connected(_on_boss_summon_minions):
+		boss.summon_minions_requested.connect(_on_boss_summon_minions)
 	_on_boss_health_changed(boss.boss_name, boss.health, boss.max_health)
 	_spawn_saved_echoes()
 	boss_encounter_started.emit(boss)
+
+
+func _on_boss_summon_minions(archetype_ids: Array[StringName], origin_world: Vector2, tint: Color) -> void:
+	if _is_cleared or _enemy_container == null or enemy_scene == null or player == null:
+		return
+	var active_summons := 0
+	var occupied: Array[Vector2] = []
+	for child in _enemy_container.get_children():
+		if not (child is FacilityEnemy or child is DungeonBoss):
+			continue
+		var node := child as Node2D
+		var hp: Variant = node.get("health")
+		if node.visible and hp != null and int(hp) > 0:
+			occupied.append(node.position)
+			if node.has_meta("summoned_by_boss"):
+				active_summons += 1
+	var available_slots := maxi(0, MAX_BOSS_SUMMONED_MINIONS - active_summons)
+	if available_slots <= 0:
+		return
+	var local_origin := to_local(origin_world)
+	var spawn_count := mini(available_slots, archetype_ids.size())
+	for i in range(spawn_count):
+		var chosen_archetype := _resolve_summon_archetype(archetype_ids[i])
+		var minion := enemy_scene.instantiate() as FacilityEnemy
+		if minion == null:
+			continue
+		minion.name = "SummonedMinion%02d" % (_enemy_container.get_child_count() + 1)
+		minion.set_meta("summoned_by_boss", true)
+		var angle := TAU * float(i) / float(maxi(1, spawn_count)) + float(layout_seed + i) * 0.65
+		var raw_pos := local_origin + Vector2(cos(angle), sin(angle)) * 126.0
+		var safe_pos := _resolve_safe_enemy_spawn(raw_pos, occupied)
+		occupied.append(safe_pos)
+		minion.position = safe_pos
+		minion.collision_layer = 2
+		minion.collision_mask = 6
+		_enemy_container.add_child(minion)
+		minion.configure_archetype(chosen_archetype)
+		minion.configure_player(player)
+		minion.configure_for_floor(floor_definition.floor_number)
+		minion.max_health = maxi(12, roundi(float(minion.max_health) * 0.65))
+		minion.health = minion.max_health
+		minion.call("_update_health_bar")
+		minion.defeated.connect(_on_enemy_defeated.bind(minion))
+		_remaining_enemies += 1
+		_spawn_summon_portal_vfx(safe_pos, tint)
+
+
+func _resolve_summon_archetype(archetype_id: StringName) -> EnemyArchetype:
+	for candidate in ENEMY_ARCHETYPES:
+		if candidate.archetype_id == archetype_id:
+			return candidate
+	return ENEMY_ARCHETYPES[0]
+
+
+func _spawn_summon_portal_vfx(local_pos: Vector2, tint: Color) -> void:
+	if _enemy_container == null:
+		return
+	if _summon_portal_frames == null:
+		_summon_portal_frames = SpriteFrames.new()
+		if _summon_portal_frames.has_animation("default"):
+			_summon_portal_frames.remove_animation("default")
+		_summon_portal_frames.add_animation("portal")
+		_summon_portal_frames.set_animation_speed("portal", 25.0)
+		_summon_portal_frames.set_animation_loop("portal", false)
+		for i in range(16):
+			var frame := AtlasTexture.new()
+			frame.atlas = SUMMON_PORTAL_VFX_SHEET
+			frame.region = Rect2(float(i) * 256.0, 0.0, 256.0, 256.0)
+			_summon_portal_frames.add_frame("portal", frame)
+	var fx := AnimatedSprite2D.new()
+	fx.name = "SummonPortalVfx"
+	fx.sprite_frames = _summon_portal_frames
+	fx.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx.position = local_pos + Vector2(0.0, -24.0)
+	fx.scale = Vector2.ONE * 0.78
+	fx.modulate = tint.lightened(0.18)
+	fx.z_index = 3
+	var bloom_mat := CanvasItemMaterial.new()
+	bloom_mat.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	var bloom := AnimatedSprite2D.new()
+	bloom.name = "AdditiveBloom"
+	bloom.sprite_frames = _summon_portal_frames
+	bloom.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bloom.material = bloom_mat
+	bloom.scale = Vector2.ONE * 1.15
+	bloom.modulate = Color(1.0, 1.0, 1.0, 0.55)
+	bloom.z_index = 1
+	fx.add_child(bloom)
+	_enemy_container.add_child(fx)
+	fx.animation_finished.connect(fx.queue_free)
+	fx.play("portal")
+	bloom.play("portal")
 
 
 func _spawn_saved_echoes() -> void:
@@ -484,17 +597,22 @@ func _hide_echo_slot(echo: FacilityEnemy, grave: Node2D) -> void:
 
 
 func _on_echo_revival_finished(
-	echo: FacilityEnemy,
-	collision: CollisionShape2D,
-	revival_animation: AnimatedSprite2D
+	echo: Variant,
+	collision: Variant,
+	revival_animation: Variant
 ) -> void:
-	if is_instance_valid(revival_animation):
-		revival_animation.z_index = 1
-		revival_animation.play("grave")
-	if not is_instance_valid(echo):
+	if is_instance_valid(revival_animation) and revival_animation is AnimatedSprite2D:
+		var anim := revival_animation as AnimatedSprite2D
+		anim.z_index = 1
+		anim.play("grave")
+	if not is_instance_valid(echo) or not is_instance_valid(collision):
 		return
-	echo.modulate.a = 1.0
-	_activate_echo(echo, collision)
+	var echo_node := echo as FacilityEnemy
+	var collision_node := collision as CollisionShape2D
+	if echo_node == null or collision_node == null or echo_node.health <= 0:
+		return
+	echo_node.modulate.a = 1.0
+	_activate_echo(echo_node, collision_node)
 
 
 static func _get_revival_sprite_frames() -> SpriteFrames:
@@ -637,6 +755,11 @@ func spawn_soul_drop(drop_origin: Vector2, amount: int = 1) -> SoulPickup:
 
 
 func _maybe_spawn_soul_drop(drop_origin: Vector2, enemy_type: String) -> void:
+	if guarantee_first_kill_soul:
+		guarantee_first_kill_soul = false
+		first_kill_soul_claimed.emit()
+		spawn_soul_drop(drop_origin, 1)
+		return
 	if enemy_type == "previous_self":
 		spawn_soul_drop(drop_origin, 1)
 		return
@@ -674,8 +797,15 @@ func _on_boss_health_changed(boss_name: String, current: int, maximum: int) -> v
 func _on_boss_defeated(boss_id: StringName) -> void:
 	var boss_node := _enemy_container.get_node_or_null("DungeonBoss") as Node2D if _enemy_container != null else null
 	if boss_node != null and is_instance_valid(boss_node):
-		var boss_souls := 5 if boss_id == &"hollow_warden" else 3
+		var boss_souls := 5 if boss_id == &"hollow_warden" else 2
 		spawn_soul_drop(boss_node.position, boss_souls)
+		if boss_id != &"hollow_warden":
+			_spawn_gold_scrap_drops(boss_node.position, "previous_self")
+	if _enemy_container != null:
+		for child in _enemy_container.get_children():
+			var minion := child as FacilityEnemy
+			if minion != null and minion.has_meta("summoned_by_boss") and minion.health > 0:
+				minion.take_damage(999999)
 	boss_defeated.emit(boss_id)
 	_on_enemy_defeated(String(boss_id), null)
 
@@ -736,11 +866,19 @@ func _build_room_geometry() -> void:
 
 	var is_boss_room := floor_definition.boss_id != &"" and room_index == floor_definition.room_count - 1
 	if is_boss_room:
-		var boss_exit_door := _world_geometry.get_node_or_null("ExitDoor") as Sprite2D
-		if boss_exit_door != null:
-			boss_exit_door.visible = false
 		_hide_all_obstacles()
-		_create_boss_room_entrance()
+		if floor_definition.boss_id == &"hollow_warden":
+			var boss_exit_door := _world_geometry.get_node_or_null("ExitDoor") as Sprite2D
+			if boss_exit_door != null:
+				boss_exit_door.visible = false
+			_create_boss_room_entrance()
+		else:
+			var entrance := _world_geometry.get_node_or_null("BossRoomEntrance") as Sprite2D
+			if entrance != null:
+				entrance.visible = false
+			_create_exit_door()
+			_create_wall_torches()
+		_build_navigation_grid()
 		return
 
 	_create_exit_door()
@@ -753,6 +891,7 @@ func _build_room_geometry() -> void:
 	var floor_obstacle_textures := FloorMapProfiles.get_obstacle_textures(floor_definition.floor_number)
 	var obstacle_container := _world_geometry.get_node("Obstacles") as Node2D
 	_obstacle_rects.clear()
+	_obstacle_collider_rects.clear()
 	for obstacle_index in obstacle_container.get_child_count():
 		var obstacle := obstacle_container.get_child(obstacle_index) as StaticBody2D
 		var collision := obstacle.get_node("CollisionShape2D") as CollisionShape2D
@@ -771,12 +910,16 @@ func _build_room_geometry() -> void:
 			else:
 				bounds = entry as Rect2
 			obstacle.position = bounds.position + bounds.size * 0.5
+			var collider_size := Vector2(bounds.size.x, maxf(38.0, bounds.size.y))
 			if collision.shape is RectangleShape2D:
 				var rect_shape := (collision.shape as RectangleShape2D).duplicate() as RectangleShape2D
-				rect_shape.size = Vector2(bounds.size.x, maxf(38.0, bounds.size.y))
+				rect_shape.size = collider_size
 				collision.shape = rect_shape
-			collision.position = Vector2(0.0, bounds.size.y * 0.65)
+			var collider_offset := Vector2(0.0, bounds.size.y * 0.65)
+			collision.position = collider_offset
 			_obstacle_rects.append(bounds)
+			var collider_center := obstacle.position + collider_offset
+			_obstacle_collider_rects.append(Rect2(collider_center - collider_size * 0.5, collider_size))
 			if prop == null:
 				push_error("The dungeon room scene is missing a static SuppliedDungeonProp node.")
 				continue
@@ -793,10 +936,12 @@ func _build_room_geometry() -> void:
 			prop.position = Vector2(0.0, -34.0)
 			prop.z_index = 2
 			prop.visible = true
+	_build_navigation_grid()
 
 
 func _hide_all_obstacles() -> void:
 	_obstacle_rects.clear()
+	_obstacle_collider_rects.clear()
 	var obstacle_container := _world_geometry.get_node_or_null("Obstacles") as Node2D
 	if obstacle_container == null:
 		return
@@ -810,6 +955,196 @@ func _hide_all_obstacles() -> void:
 		var prop := obstacle.get_node_or_null("SuppliedDungeonProp") as Sprite2D
 		if prop != null:
 			prop.visible = false
+
+
+func get_obstacle_collider_rects() -> Array[Rect2]:
+	return _obstacle_collider_rects.duplicate()
+
+
+func _build_navigation_grid() -> void:
+	var grid := AStarGrid2D.new()
+	grid.region = Rect2i(0, 0, NAV_COLS, NAV_ROWS)
+	grid.cell_size = Vector2(NAV_CELL_SIZE, NAV_CELL_SIZE)
+	grid.offset = Vector2(NAV_CELL_SIZE * 0.5, NAV_CELL_SIZE * 0.5)
+	grid.diagonal_mode = AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES
+	grid.default_compute_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.default_estimate_heuristic = AStarGrid2D.HEURISTIC_OCTILE
+	grid.update()
+
+	for y in range(NAV_ROWS):
+		for x in range(NAV_COLS):
+			var cell := Vector2i(x, y)
+			var cell_center := Vector2((float(x) + 0.5) * NAV_CELL_SIZE, (float(y) + 0.5) * NAV_CELL_SIZE)
+			var blocked := not is_point_inside_playable_area(cell_center, NAV_WALL_CLEARANCE)
+			if not blocked:
+				for rect in _obstacle_collider_rects:
+					if rect.grow(NAV_OBSTACLE_CLEARANCE).has_point(cell_center):
+						blocked = true
+						break
+			if blocked:
+				grid.set_point_solid(cell, true)
+
+	# Gently penalize cells hugging walls/obstacles so mobs prefer open corridors
+	for y in range(NAV_ROWS):
+		for x in range(NAV_COLS):
+			var cell := Vector2i(x, y)
+			if grid.is_point_solid(cell):
+				continue
+			var near_solid := false
+			for dy in range(-1, 2):
+				for dx in range(-1, 2):
+					if dx == 0 and dy == 0:
+						continue
+					var nx := x + dx
+					var ny := y + dy
+					if nx < 0 or nx >= NAV_COLS or ny < 0 or ny >= NAV_ROWS or grid.is_point_solid(Vector2i(nx, ny)):
+						near_solid = true
+						break
+				if near_solid:
+					break
+			if near_solid:
+				grid.set_point_weight_scale(cell, 1.55)
+
+	_nav_grid = grid
+
+
+func has_clear_corridor(from_world: Vector2, to_world: Vector2, clearance: float = 16.0) -> bool:
+	return _has_clear_local_corridor(to_local(from_world), to_local(to_world), clearance)
+
+
+func _has_clear_local_corridor(local_from: Vector2, local_to: Vector2, clearance: float) -> bool:
+	for rect in _obstacle_collider_rects:
+		if _segment_intersects_rect(local_from, local_to, rect.grow(clearance)):
+			return false
+	var dist := local_from.distance_to(local_to)
+	if dist <= 12.0:
+		return true
+	var wall_margin := maxf(10.0, clearance * 0.72)
+	var samples := maxi(2, int(ceilf(dist / 28.0)))
+	for i in range(1, samples):
+		var t := float(i) / float(samples)
+		var probe := local_from.lerp(local_to, t)
+		if not is_point_inside_playable_area(probe, wall_margin):
+			return false
+	return true
+
+
+func find_navigation_path(from_world: Vector2, to_world: Vector2, clearance: float = 18.0) -> PackedVector2Array:
+	var local_from := to_local(from_world)
+	var local_to := to_local(to_world)
+	if _nav_grid == null or _has_clear_local_corridor(local_from, local_to, clearance):
+		return PackedVector2Array([to_world])
+
+	var start_cell := _find_nearest_walkable_cell(local_from)
+	var end_cell := _find_nearest_walkable_cell(local_to)
+	if start_cell.x < 0 or end_cell.x < 0:
+		return PackedVector2Array([to_world])
+
+	var raw_path := _nav_grid.get_point_path(start_cell, end_cell)
+	if raw_path.is_empty():
+		return PackedVector2Array([to_world])
+
+	# Greedy line-of-sight string-pulling to smooth grid stair-stepping into crisp turns
+	var smoothed_local: Array[Vector2] = []
+	var anchor := local_from
+	var cursor := 0
+	var count := raw_path.size()
+	while cursor < count:
+		var furthest := cursor
+		for probe_index in range(count - 1, cursor, -1):
+			if _has_clear_local_corridor(anchor, raw_path[probe_index], clearance):
+				furthest = probe_index
+				break
+		var next_pt := raw_path[furthest]
+		if anchor.distance_squared_to(next_pt) > 64.0:
+			smoothed_local.append(next_pt)
+			anchor = next_pt
+		cursor = furthest + 1
+
+	if smoothed_local.is_empty():
+		smoothed_local.append(local_to)
+	elif smoothed_local.back().distance_squared_to(local_to) > 256.0:
+		if smoothed_local.size() >= 2 and _has_clear_local_corridor(smoothed_local[smoothed_local.size() - 2], local_to, clearance):
+			smoothed_local[smoothed_local.size() - 1] = local_to
+		else:
+			smoothed_local.append(local_to)
+
+	var world_path := PackedVector2Array()
+	for pt in smoothed_local:
+		world_path.append(to_global(pt))
+	return world_path
+
+
+func _find_nearest_walkable_cell(local_point: Vector2) -> Vector2i:
+	if _nav_grid == null:
+		return Vector2i(-1, -1)
+	var base_x := clampi(floori(local_point.x / NAV_CELL_SIZE), 0, NAV_COLS - 1)
+	var base_y := clampi(floori(local_point.y / NAV_CELL_SIZE), 0, NAV_ROWS - 1)
+	var base_cell := Vector2i(base_x, base_y)
+	if not _nav_grid.is_point_solid(base_cell):
+		return base_cell
+
+	var best_cell := Vector2i(-1, -1)
+	var best_dist_sq := INF
+	for radius in range(1, 7):
+		for dy in range(-radius, radius + 1):
+			for dx in range(-radius, radius + 1):
+				if absi(dx) != radius and absi(dy) != radius:
+					continue
+				var nx := base_x + dx
+				var ny := base_y + dy
+				if nx < 0 or nx >= NAV_COLS or ny < 0 or ny >= NAV_ROWS:
+					continue
+				var candidate := Vector2i(nx, ny)
+				if _nav_grid.is_point_solid(candidate):
+					continue
+				var center := Vector2((float(nx) + 0.5) * NAV_CELL_SIZE, (float(ny) + 0.5) * NAV_CELL_SIZE)
+				var d_sq := center.distance_squared_to(local_point)
+				if d_sq < best_dist_sq:
+					best_dist_sq = d_sq
+					best_cell = candidate
+		if best_cell.x >= 0:
+			return best_cell
+	return best_cell
+
+
+static func _segment_intersects_rect(a: Vector2, b: Vector2, rect: Rect2) -> bool:
+	if rect.has_point(a) or rect.has_point(b):
+		return true
+	var d := b - a
+	var t_min := 0.0
+	var t_max := 1.0
+	if absf(d.x) < 0.0001:
+		if a.x < rect.position.x or a.x > rect.end.x:
+			return false
+	else:
+		var inv_dx := 1.0 / d.x
+		var tx1 := (rect.position.x - a.x) * inv_dx
+		var tx2 := (rect.end.x - a.x) * inv_dx
+		if tx1 > tx2:
+			var tmp := tx1
+			tx1 = tx2
+			tx2 = tmp
+		t_min = maxf(t_min, tx1)
+		t_max = minf(t_max, tx2)
+		if t_min > t_max:
+			return false
+	if absf(d.y) < 0.0001:
+		if a.y < rect.position.y or a.y > rect.end.y:
+			return false
+	else:
+		var inv_dy := 1.0 / d.y
+		var ty1 := (rect.position.y - a.y) * inv_dy
+		var ty2 := (rect.end.y - a.y) * inv_dy
+		if ty1 > ty2:
+			var tmp2 := ty1
+			ty1 = ty2
+			ty2 = tmp2
+		t_min = maxf(t_min, ty1)
+		t_max = minf(t_max, ty2)
+		if t_min > t_max:
+			return false
+	return true
 
 
 func _build_irregular_boundary() -> void:

@@ -3,6 +3,7 @@ class_name DungeonBoss
 
 signal health_changed(boss_name: String, current: int, maximum: int)
 signal defeated(boss_id: StringName)
+signal summon_minions_requested(archetype_ids: Array[StringName], origin: Vector2, tint: Color)
 
 const PREVIOUS_SELF_ART := preload("res://ASSETS/BOSS ASSETS/Asset 23 — Floor 5 boss_ corrupted previous self.png")
 const FINAL_BOSS_ART := preload("res://ASSETS/BOSS ASSETS/Asset 25 — Floor 10 final boss.png")
@@ -25,6 +26,141 @@ const BOSS_SANGUINE_SWEEP_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Bos
 const BOSS_ABYSSAL_CHARGE_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Boss Skills/Boss Abyssal Charge VFX Sheet.png")
 const BOSS_ENRAGE_NOVA_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Boss Skills/Boss Enrage Nova VFX Sheet.png")
 
+const MINI_SUMMON_PORTAL_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Summon Portal VFX Sheet.png")
+const MINI_SHOCKWAVE_SLAM_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Shockwave Slam VFX Sheet.png")
+const MINI_HEAVY_CLEAVE_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Heavy Cleave VFX Sheet.png")
+const MINI_ARMORED_CHARGE_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Armored Charge VFX Sheet.png")
+const MINI_FROST_NOVA_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Frost Nova VFX Sheet.png")
+const MINI_NECRO_ERUPTION_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Necro Eruption VFX Sheet.png")
+const MINI_VENOM_POOL_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Venom Pool VFX Sheet.png")
+const MINI_CRIMSON_METEOR_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Crimson Meteor VFX Sheet.png")
+const MINI_PHANTOM_BLINK_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Phantom Blink VFX Sheet.png")
+const MINI_SNIPER_RAIL_VFX := preload("res://ASSETS/VISUAL EFFECTS ASSETS/MiniBoss Skills/Sniper Rail VFX Sheet.png")
+const BOSS_CIRCLE_IND_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Indicators/Boss AoE Circle Indicator Sheet.png")
+const BOSS_CONE_IND_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Indicators/Boss Cone Sweep Indicator Sheet.png")
+const BOSS_LANE_IND_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Indicators/Boss Charge Lane Indicator Sheet.png")
+
+const MINI_BOSS_CATALOG := {
+	# Floor 5: ONLY mini-boss that summons dungeon mobs!
+	&"ossuary_gaoler": {
+		"name": "THE OSSUARY GAOLER",
+		"role": &"melee",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor01_OssuaryGaoler",
+		"accent": Color("ffa838"),
+		"secondary": Color("ffe098"),
+		"preferred_distance": 115.0,
+		"skills": [
+			{"id": &"iron_cleave", "name": "IRON CLEAVE", "telegraph": &"sweep", "vfx": "heavy_cleave"},
+			{"id": &"gaolers_leap", "name": "GAOLER'S LEAP", "telegraph": &"circle", "vfx": "shockwave_slam"},
+			{"id": &"call_condemned", "name": "CALL THE CONDEMNED", "telegraph": &"self", "vfx": "summon_portal", "summons": [&"skeleton", &"skeleton"]},
+		],
+	},
+	&"crypt_marksman": {
+		"name": "WATCHMAN VEYR",
+		"role": &"ranged",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor02_CryptMarksman",
+		"accent": Color("ff7a30"),
+		"secondary": Color("84bcff"),
+		"preferred_distance": 280.0,
+		"skills": [
+			{"id": &"cinder_volley", "name": "CINDER VOLLEY", "telegraph": &"beam", "vfx": "rift_volley"},
+			{"id": &"sniper_lock", "name": "SNIPER LOCK", "telegraph": &"beam", "vfx": "sniper_rail"},
+			{"id": &"ricochet_flares", "name": "RICOCHET FLARES", "telegraph": &"sweep", "vfx": "sniper_rail"},
+		],
+	},
+	&"bone_cantor": {
+		"name": "THE BONE CANTOR",
+		"role": &"mage",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor03_BoneCantor",
+		"accent": Color("44e894"),
+		"secondary": Color("e4f0d4"),
+		"preferred_distance": 265.0,
+		"skills": [
+			{"id": &"soul_lances", "name": "SOUL LANCES", "telegraph": &"beam", "vfx": "rift_volley"},
+			{"id": &"grave_eruption", "name": "GRAVE ERUPTION", "telegraph": &"circle", "vfx": "necro_eruption"},
+			{"id": &"requiem_ring", "name": "REQUIEM RING", "telegraph": &"self", "vfx": "necro_eruption"},
+		],
+	},
+	&"iron_juggernaut": {
+		"name": "GATEKEEPER KARN",
+		"role": &"melee",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor04_IronJuggernaut",
+		"accent": Color("ff6c24"),
+		"secondary": Color("ffce6c"),
+		"preferred_distance": 115.0,
+		"skills": [
+			{"id": &"forge_charge", "name": "FORGE CHARGE", "telegraph": &"charge", "vfx": "armored_charge"},
+			{"id": &"portcullis_slam", "name": "PORTCULLIS SLAM", "telegraph": &"self", "vfx": "shockwave_slam"},
+			{"id": &"iron_whirlwind", "name": "IRON WHIRLWIND", "telegraph": &"sweep", "vfx": "heavy_cleave"},
+		],
+	},
+	&"frost_matriarch": {
+		"name": "LADY VESPERS",
+		"role": &"mage",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor05_FrostMatriarch",
+		"accent": Color("6cdaff"),
+		"secondary": Color("dcf6ff"),
+		"preferred_distance": 270.0,
+		"skills": [
+			{"id": &"glacial_shards", "name": "GLACIAL SHARDS", "telegraph": &"self", "vfx": "frost_nova"},
+			{"id": &"abyssal_rime", "name": "ABYSSAL RIME", "telegraph": &"circle", "vfx": "frost_nova"},
+			{"id": &"cryo_tempest", "name": "CRYO TEMPEST", "telegraph": &"circle", "vfx": "frost_nova"},
+		],
+	},
+	&"plague_harvester": {
+		"name": "THE DREDGE STALKER",
+		"role": &"ranged",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor06_PlagueHarvester",
+		"accent": Color("6aec5c"),
+		"secondary": Color("b6ff9c"),
+		"preferred_distance": 270.0,
+		"skills": [
+			{"id": &"venom_barrage", "name": "VENOM BARRAGE", "telegraph": &"beam", "vfx": "rift_volley"},
+			{"id": &"miasma_pool", "name": "MIASMA POOL", "telegraph": &"circle", "vfx": "venom_pool"},
+			{"id": &"acid_flank", "name": "ACID FLANK", "telegraph": &"charge", "vfx": "venom_pool"},
+		],
+	},
+	&"crimson_archon": {
+		"name": "ARCHON MALAKOR",
+		"role": &"mage",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor07_CrimsonArchon",
+		"accent": Color("ff3056"),
+		"secondary": Color("ffb65c"),
+		"preferred_distance": 265.0,
+		"skills": [
+			{"id": &"rift_meteors", "name": "RIFT METEORS", "telegraph": &"circle", "vfx": "crimson_meteor"},
+			{"id": &"blood_spiral", "name": "BLOOD SPIRAL", "telegraph": &"self", "vfx": "enrage_nova"},
+			{"id": &"solar_cataclysm", "name": "SOLAR CATACLYSM", "telegraph": &"beam", "vfx": "crimson_meteor"},
+		],
+	},
+	&"grave_hunter": {
+		"name": "THE GRAVE HUNTRESS",
+		"role": &"ranged",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor08_GraveHunter",
+		"accent": Color("ce52ff"),
+		"secondary": Color("ff5c9c"),
+		"preferred_distance": 285.0,
+		"skills": [
+			{"id": &"phantom_fan", "name": "PHANTOM FAN", "telegraph": &"beam", "vfx": "rift_volley"},
+			{"id": &"execution_shot", "name": "EXECUTION SHOT", "telegraph": &"beam", "vfx": "sniper_rail"},
+			{"id": &"mirror_step", "name": "MIRROR STEP", "telegraph": &"self", "vfx": "phantom_blink"},
+		],
+	},
+	&"chain_warden": {
+		"name": "WARDEN OF CHAINS",
+		"role": &"melee",
+		"folder": "res://ASSETS/BOSS ASSETS/MiniBosses/Floor09_ChainWarden",
+		"accent": Color("ff4a30"),
+		"secondary": Color("ffc660"),
+		"preferred_distance": 125.0,
+		"skills": [
+			{"id": &"chain_whirl", "name": "CHAIN WHIRL", "telegraph": &"sweep", "vfx": "heavy_cleave"},
+			{"id": &"abyssal_hook_leap", "name": "ABYSSAL HOOK-LEAP", "telegraph": &"circle", "vfx": "shockwave_slam"},
+			{"id": &"hellchain_stampede", "name": "HELLCHAIN STAMPEDE", "telegraph": &"charge", "vfx": "armored_charge"},
+		],
+	},
+}
+
 const TELEGRAPH_BEAM_REGION := Rect2(780.0, 174.0, 710.0, 170.0)
 const TELEGRAPH_CIRCLE_REGION := Rect2(140.0, 0.0, 520.0, 510.0)
 const TELEGRAPH_FAN_REGION := Rect2(80.0, 520.0, 680.0, 480.0)
@@ -39,13 +175,14 @@ const ABYSSAL_CHARGE_DURATION := 0.30
 const ABYSSAL_CHARGE_CLEAVE_RADIUS := 138.0
 const FINAL_BOSS_MAX_HEALTH := 2400
 const FINAL_BOSS_ATTACK_DAMAGE := 42
-const MID_BOSS_BASE_HEALTH := 550
-const MID_BOSS_HEALTH_PER_FLOOR := 100
-const MID_BOSS_BASE_DAMAGE := 16
-const MID_BOSS_DAMAGE_PER_FLOOR := 3
+const MINI_BOSS_BASE_HEALTH := 260
+const MINI_BOSS_HEALTH_PER_FLOOR := 148
+const MINI_BOSS_BASE_DAMAGE := 12
+const MINI_BOSS_DAMAGE_PER_FLOOR := 3
 const BOSS_BASE_SPEED := 118.0
 const BOSS_SPEED_PER_FLOOR := 5.0
 const HOLLOW_WARDEN_CELL_SIZE := 256.0
+const MINI_BOSS_CELL_SIZE := 256.0
 const BOSS_ANIMATION_LAYOUT := {
 	"idle": {
 		"y": 0.0,
@@ -70,17 +207,26 @@ const BOSS_FRAME_WIDTH := 182.0
 
 static var _previous_self_frames: SpriteFrames
 static var _final_boss_frames: SpriteFrames
+static var _mini_boss_frames_cache: Dictionary = {}
 static var _aura_vfx_frames: SpriteFrames
 static var _skill_vfx_frames: SpriteFrames
+static var _indicator_vfx_frames: SpriteFrames
+static var _additive_vfx_material: CanvasItemMaterial
 
 var target: RunnerController
 var boss_id: StringName = &"previous_self"
 var boss_name := "THE PREVIOUS SELF"
+var boss_role: StringName = &"boss"
 var is_final_boss := false
+var is_mini_boss := false
 var max_health := 220
 var health := 220
 var attack_damage := 12
 var movement_speed := 92.0
+var _accent_color := Color("ff4c64")
+var _secondary_color := Color("ffcad4")
+var _preferred_distance := 210.0
+var _mini_boss_config: Dictionary = {}
 var _audio_manager: GameAudioManager
 var _is_active := false
 var _is_dying := false
@@ -92,6 +238,14 @@ var _hit_flash := 0.0
 var _hurt_anim_time := 0.0
 var _charge_time := 0.0
 var _charge_hit_applied := false
+var _leap_time := 0.0
+var _leap_duration := 0.36
+var _leap_start := Vector2.ZERO
+var _leap_destination := Vector2.ZERO
+var _leap_vfx_name := "shockwave_slam"
+var _leap_damage_mult := 1.25
+var _leap_radius := 130.0
+var _base_anim_offset := Vector2(0.0, -40.0)
 var _art_sprite: Sprite2D
 var _aura_sprite: Sprite2D
 var _aura_vfx_sprite: AnimatedSprite2D
@@ -101,6 +255,7 @@ var _skill_vfx_sprite: AnimatedSprite2D
 var _world_skill_vfx_sprite: AnimatedSprite2D
 var _target_telegraph: Sprite2D
 var _sweep_telegraph: Sprite2D
+var _animated_telegraph: AnimatedSprite2D
 var _circle_telegraph_texture: AtlasTexture
 var _burst_telegraph_texture: AtlasTexture
 var _aura_time := 0.0
@@ -111,6 +266,8 @@ var _skill_target_position := Vector2.ZERO
 var _skill_effect_time := 0.0
 var _active_skill_index := 0
 var _next_skill_index := 0
+var _active_skill_id: StringName = &""
+var _active_skill_name := ""
 
 
 func _ready() -> void:
@@ -154,6 +311,16 @@ func _setup_vfx_sprites() -> void:
 			{"name": "sanguine_sweep", "texture": BOSS_SANGUINE_SWEEP_VFX, "frames": 8, "w": 384.0, "h": 320.0, "fps": 18.0, "loop": false},
 			{"name": "abyssal_charge", "texture": BOSS_ABYSSAL_CHARGE_VFX, "frames": 8, "w": 320.0, "h": 224.0, "fps": 18.0, "loop": false},
 			{"name": "enrage_nova", "texture": BOSS_ENRAGE_NOVA_VFX, "frames": 8, "w": 320.0, "h": 320.0, "fps": 16.0, "loop": false},
+			{"name": "summon_portal", "texture": MINI_SUMMON_PORTAL_VFX, "frames": 16, "w": 256.0, "h": 256.0, "fps": 25.0, "loop": false},
+			{"name": "shockwave_slam", "texture": MINI_SHOCKWAVE_SLAM_VFX, "frames": 16, "w": 320.0, "h": 320.0, "fps": 26.0, "loop": false},
+			{"name": "heavy_cleave", "texture": MINI_HEAVY_CLEAVE_VFX, "frames": 16, "w": 384.0, "h": 320.0, "fps": 26.0, "loop": false},
+			{"name": "armored_charge", "texture": MINI_ARMORED_CHARGE_VFX, "frames": 16, "w": 320.0, "h": 224.0, "fps": 26.0, "loop": false},
+			{"name": "frost_nova", "texture": MINI_FROST_NOVA_VFX, "frames": 16, "w": 320.0, "h": 320.0, "fps": 25.0, "loop": false},
+			{"name": "necro_eruption", "texture": MINI_NECRO_ERUPTION_VFX, "frames": 16, "w": 288.0, "h": 288.0, "fps": 25.0, "loop": false},
+			{"name": "venom_pool", "texture": MINI_VENOM_POOL_VFX, "frames": 16, "w": 288.0, "h": 288.0, "fps": 25.0, "loop": false},
+			{"name": "crimson_meteor", "texture": MINI_CRIMSON_METEOR_VFX, "frames": 16, "w": 288.0, "h": 320.0, "fps": 26.0, "loop": false},
+			{"name": "phantom_blink", "texture": MINI_PHANTOM_BLINK_VFX, "frames": 16, "w": 256.0, "h": 256.0, "fps": 26.0, "loop": false},
+			{"name": "sniper_rail", "texture": MINI_SNIPER_RAIL_VFX, "frames": 16, "w": 384.0, "h": 160.0, "fps": 26.0, "loop": false},
 		])
 	if _aura_vfx_sprite != null:
 		_aura_vfx_sprite.sprite_frames = _aura_vfx_frames
@@ -163,48 +330,97 @@ func _setup_vfx_sprites() -> void:
 		_aura_vfx_sprite.play("aura")
 	if _skill_vfx_sprite != null:
 		_skill_vfx_sprite.sprite_frames = _skill_vfx_frames
+		_skill_vfx_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		_skill_vfx_sprite.visible = false
+		_ensure_bloom_overlay(_skill_vfx_sprite)
 		_skill_vfx_sprite.animation_finished.connect(func() -> void: _skill_vfx_sprite.visible = false)
 	if _world_skill_vfx_sprite != null:
 		_world_skill_vfx_sprite.sprite_frames = _skill_vfx_frames
+		_world_skill_vfx_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 		_world_skill_vfx_sprite.visible = false
+		_ensure_bloom_overlay(_world_skill_vfx_sprite)
 		_world_skill_vfx_sprite.animation_finished.connect(func() -> void: _world_skill_vfx_sprite.visible = false)
+	if _indicator_vfx_frames == null:
+		_indicator_vfx_frames = _build_strip_frames([
+			{"name": "circle", "texture": BOSS_CIRCLE_IND_SHEET, "frames": 10, "w": 256.0, "h": 256.0, "fps": 12.0, "loop": true},
+			{"name": "cone", "texture": BOSS_CONE_IND_SHEET, "frames": 10, "w": 320.0, "h": 256.0, "fps": 12.0, "loop": true},
+			{"name": "lane", "texture": BOSS_LANE_IND_SHEET, "frames": 10, "w": 384.0, "h": 160.0, "fps": 14.0, "loop": true},
+		])
+	_animated_telegraph = AnimatedSprite2D.new()
+	_animated_telegraph.name = "AnimatedTelegraphIndicator"
+	_animated_telegraph.sprite_frames = _indicator_vfx_frames
+	_animated_telegraph.visible = false
+	_animated_telegraph.z_index = 1
+	add_child(_animated_telegraph)
 
 
 func configure(
 	player: RunnerController,
 	_source_snapshot: Dictionary = {},
 	final_boss: bool = false,
-	floor_number: int = 10
+	floor_number: int = 10,
+	requested_boss_id: StringName = &""
 ) -> void:
 	if player == null:
 		push_error("A dungeon boss cannot be configured without the current player.")
 		return
 	target = player
-	is_final_boss = final_boss
-	boss_id = &"hollow_warden" if is_final_boss else &"previous_self"
-	boss_name = "THE HOLLOW WARDEN" if is_final_boss else "THE PREVIOUS SELF"
+	is_final_boss = final_boss or requested_boss_id == &"hollow_warden"
+	_mini_boss_config = {}
+	is_mini_boss = false
+
 	var floor_steps := maxi(0, floor_number - 1)
 	if is_final_boss:
+		boss_id = &"hollow_warden"
+		boss_name = "THE HOLLOW WARDEN"
+		boss_role = &"final_boss"
+		_accent_color = Color("ff3550")
+		_secondary_color = Color("ffcad4")
+		_preferred_distance = 210.0
 		max_health = FINAL_BOSS_MAX_HEALTH
 		attack_damage = FINAL_BOSS_ATTACK_DAMAGE
 		movement_speed = 160.0
+	elif MINI_BOSS_CATALOG.has(requested_boss_id):
+		is_mini_boss = true
+		boss_id = requested_boss_id
+		_mini_boss_config = MINI_BOSS_CATALOG[requested_boss_id] as Dictionary
+		boss_name = str(_mini_boss_config["name"])
+		boss_role = _mini_boss_config["role"] as StringName
+		_accent_color = _mini_boss_config["accent"] as Color
+		_secondary_color = _mini_boss_config["secondary"] as Color
+		_preferred_distance = float(_mini_boss_config.get("preferred_distance", 180.0))
+		max_health = maxi(1, MINI_BOSS_BASE_HEALTH + floor_steps * MINI_BOSS_HEALTH_PER_FLOOR)
+		attack_damage = maxi(1, MINI_BOSS_BASE_DAMAGE + floor_steps * MINI_BOSS_DAMAGE_PER_FLOOR)
+		var role_base_speed := 122.0 if boss_role == &"melee" else (112.0 if boss_role == &"ranged" else 106.0)
+		movement_speed = minf(role_base_speed + float(floor_steps) * 4.5, 162.0)
 	else:
-		max_health = maxi(1, MID_BOSS_BASE_HEALTH + floor_steps * MID_BOSS_HEALTH_PER_FLOOR)
-		attack_damage = maxi(1, MID_BOSS_BASE_DAMAGE + floor_steps * MID_BOSS_DAMAGE_PER_FLOOR)
+		boss_id = &"previous_self"
+		boss_name = "THE PREVIOUS SELF"
+		boss_role = &"boss"
+		_accent_color = Color("ff4c64")
+		_secondary_color = Color("f5d9e8")
+		_preferred_distance = 210.0
+		max_health = maxi(1, MINI_BOSS_BASE_HEALTH + floor_steps * MINI_BOSS_HEALTH_PER_FLOOR)
+		attack_damage = maxi(1, MINI_BOSS_BASE_DAMAGE + floor_steps * MINI_BOSS_DAMAGE_PER_FLOOR)
 		movement_speed = minf(BOSS_BASE_SPEED + float(floor_steps) * BOSS_SPEED_PER_FLOOR, 140.0)
+
 	health = max_health
 	_is_dying = false
 	_is_enraged = false
 	_windup_time = 0.0
-	_attack_cooldown = 0.85 if is_final_boss else 1.0
+	_attack_cooldown = 0.85 if is_final_boss else 1.05
 	_skill_effect_time = 0.0
 	_hurt_anim_time = 0.0
 	_charge_time = 0.0
 	_charge_hit_applied = false
+	_leap_time = 0.0
 	_next_skill_index = 0
+	_active_skill_index = 0
+	_active_skill_id = &""
+	_active_skill_name = ""
 	collision_layer = 2
-	var body_shape := ($CollisionShape2D as CollisionShape2D).shape as CircleShape2D
+	var collision_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
+	var body_shape := collision_node.shape as CircleShape2D if collision_node != null else null
 	if body_shape != null:
 		body_shape.radius = 46.0 if is_final_boss else 36.0
 	_hide_skill_telegraphs()
@@ -214,13 +430,38 @@ func configure(
 		_world_skill_vfx_sprite.visible = false
 	if is_instance_valid(_aura_vfx_sprite):
 		_aura_vfx_sprite.visible = true
-		_aura_vfx_sprite.modulate = Color(1.0, 0.92, 0.96, 0.82)
+		_aura_vfx_sprite.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.84)
 		_aura_vfx_sprite.speed_scale = 1.0
-		_aura_vfx_sprite.scale = Vector2(0.96, 0.56) if is_final_boss else Vector2(0.68, 0.40)
+		_aura_vfx_sprite.scale = Vector2(0.96, 0.56) if is_final_boss else Vector2(0.74, 0.44)
 	if is_instance_valid(_art_sprite):
 		_update_art()
 	health_changed.emit(boss_name, health, max_health)
 	queue_redraw()
+
+
+func get_boss_role() -> StringName:
+	return boss_role
+
+
+func get_skill_ids() -> Array[StringName]:
+	if is_mini_boss:
+		var ids: Array[StringName] = []
+		for skill_def in _mini_boss_config.get("skills", []):
+			ids.append((skill_def as Dictionary)["id"] as StringName)
+		return ids
+	return BOSS_SKILL_IDS.duplicate()
+
+
+func get_skill_display_names() -> Array[String]:
+	if is_mini_boss:
+		var names: Array[String] = []
+		for skill_def in _mini_boss_config.get("skills", []):
+			names.append(str((skill_def as Dictionary)["name"]))
+		return names
+	var out: Array[String] = []
+	for s in BOSS_SKILL_NAMES:
+		out.append(s)
+	return out
 
 
 func start_encounter() -> void:
@@ -233,6 +474,9 @@ func is_attack_telegraphed() -> bool:
 
 
 func begin_attack_telegraph(skill_id: StringName = &"") -> void:
+	if is_mini_boss:
+		_begin_mini_boss_telegraph(skill_id)
+		return
 	var skill_pool_size := BOSS_SKILL_IDS.size() if is_final_boss else 3
 	if skill_id == &"":
 		_active_skill_index = _next_skill_index % skill_pool_size
@@ -243,6 +487,8 @@ func begin_attack_telegraph(skill_id: StringName = &"") -> void:
 			push_error("Unknown boss skill requested: %s" % skill_id)
 			return
 		_next_skill_index = (_active_skill_index + 1) % skill_pool_size
+	_active_skill_id = BOSS_SKILL_IDS[_active_skill_index]
+	_active_skill_name = BOSS_SKILL_NAMES[_active_skill_index]
 	_windup_duration = (0.62 if _is_enraged else 0.78) if is_final_boss else 0.92
 	if _active_skill_index == 1:
 		_windup_duration += 0.12
@@ -259,6 +505,43 @@ func begin_attack_telegraph(skill_id: StringName = &"") -> void:
 	_attack_direction = target_offset.normalized() if target_offset.length_squared() > 0.01 else _facing
 	_facing = _attack_direction
 	_play_skill_cast_animation(_active_skill_index)
+	_audio_manager.play_sfx("boss_attack")
+	_update_attack_telegraph()
+	queue_redraw()
+
+
+func _begin_mini_boss_telegraph(requested_skill_id: StringName) -> void:
+	var skills: Array = _mini_boss_config.get("skills", [])
+	if skills.is_empty():
+		return
+	var chosen_index := _next_skill_index % skills.size()
+	if requested_skill_id != &"":
+		chosen_index = -1
+		for i in range(skills.size()):
+			if ((skills[i] as Dictionary)["id"] as StringName) == requested_skill_id:
+				chosen_index = i
+				break
+		if chosen_index < 0:
+			push_error("Unknown mini-boss skill requested for %s: %s" % [boss_id, requested_skill_id])
+			return
+	_active_skill_index = chosen_index
+	_next_skill_index = (chosen_index + 1) % skills.size()
+	var skill_def: Dictionary = skills[chosen_index] as Dictionary
+	_active_skill_id = skill_def["id"] as StringName
+	_active_skill_name = str(skill_def["name"])
+	var telegraph_kind: StringName = skill_def.get("telegraph", &"beam")
+	_windup_duration = 0.88 if telegraph_kind in [&"circle", &"charge", &"self"] else 0.76
+	if _active_skill_id in [&"sniper_lock", &"execution_shot"]:
+		_windup_duration = 0.92
+	_windup_time = _windup_duration
+	_skill_effect_time = 0.0
+	_hurt_anim_time = 0.0
+	_skill_target_position = target.global_position if is_instance_valid(target) else global_position
+	var target_offset := _skill_target_position - global_position
+	_attack_distance = minf(target_offset.length(), 660.0)
+	_attack_direction = target_offset.normalized() if target_offset.length_squared() > 0.01 else _facing
+	_facing = _attack_direction
+	_play_animation("attack")
 	_audio_manager.play_sfx("boss_attack")
 	_update_attack_telegraph()
 	queue_redraw()
@@ -284,7 +567,7 @@ func take_damage(amount: int) -> void:
 	if is_final_boss and not _is_enraged and health > 0 and health * 2 <= max_health:
 		_trigger_phase_enrage()
 
-	if health > 0 and _windup_time <= 0.0 and _charge_time <= 0.0:
+	if health > 0 and _windup_time <= 0.0 and _charge_time <= 0.0 and _leap_time <= 0.0:
 		if _animation_sprite != null and _animation_sprite.sprite_frames != null and _animation_sprite.sprite_frames.has_animation("hurt"):
 			_hurt_anim_time = 0.24
 			_play_animation("hurt")
@@ -295,6 +578,9 @@ func take_damage(amount: int) -> void:
 		_is_dying = true
 		_windup_time = 0.0
 		_charge_time = 0.0
+		_leap_time = 0.0
+		if is_instance_valid(_animation_sprite):
+			_animation_sprite.position = _base_anim_offset
 		collision_layer = 0
 		set_physics_process(false)
 		_hide_skill_telegraphs()
@@ -332,8 +618,8 @@ func _trigger_phase_enrage() -> void:
 func _physics_process(delta: float) -> void:
 	_aura_time += delta
 	var aura_pulse := (sin(_aura_time * (4.4 if _is_enraged else 2.4)) + 1.0) * 0.5
-	var base_aura_scale := (0.20 if _is_enraged else 0.165) if is_final_boss else (0.135 if _is_enraged else 0.115)
-	_aura_sprite.modulate.a = (0.48 if _is_enraged else 0.30) + aura_pulse * 0.18
+	var base_aura_scale := (0.20 if _is_enraged else 0.165) if is_final_boss else (0.135 if _is_enraged else 0.12)
+	_aura_sprite.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, (0.48 if _is_enraged else 0.30) + aura_pulse * 0.18)
 	_aura_sprite.scale = Vector2.ONE * (base_aura_scale + aura_pulse * 0.018)
 	if _skill_effect_time > 0.0:
 		_skill_effect_time = maxf(0.0, _skill_effect_time - delta)
@@ -351,7 +637,23 @@ func _physics_process(delta: float) -> void:
 	_hurt_anim_time = maxf(0.0, _hurt_anim_time - delta)
 	_art_sprite.modulate = Color("fff0d4") if _hit_flash > 0.0 else Color.WHITE
 
-	# Active Abyssal Charge dash execution
+	# Active Leap skill execution (e.g. Gaoler's Leap / Abyssal Hook-Leap)
+	if _leap_time > 0.0:
+		_leap_time = maxf(0.0, _leap_time - delta)
+		var progress := 1.0 - (_leap_time / maxf(_leap_duration, 0.01))
+		global_position = _leap_start.lerp(_leap_destination, progress)
+		if is_instance_valid(_animation_sprite):
+			var arc_height := sin(progress * PI) * 96.0
+			_animation_sprite.position = _base_anim_offset + Vector2(0.0, -arc_height)
+		if _leap_time <= 0.0:
+			global_position = _leap_destination
+			if is_instance_valid(_animation_sprite):
+				_animation_sprite.position = _base_anim_offset
+			_finish_boss_leap()
+		queue_redraw()
+		return
+
+	# Active Charge dash execution (Abyssal Charge / Forge Charge)
 	if _charge_time > 0.0:
 		_charge_time = maxf(0.0, _charge_time - delta)
 		velocity = _attack_direction * ABYSSAL_CHARGE_SPEED
@@ -374,7 +676,15 @@ func _physics_process(delta: float) -> void:
 	if distance > 0.01 and _windup_time <= 0.0:
 		_facing = offset.normalized()
 	var effective_speed := movement_speed * (1.24 if _is_enraged else 1.0)
-	velocity = offset.normalized() * effective_speed if (distance > 210.0 and _windup_time <= 0.0) else Vector2.ZERO
+	if _windup_time > 0.0:
+		velocity = Vector2.ZERO
+	elif is_mini_boss and boss_role in [&"ranged", &"mage"] and distance < _preferred_distance * 0.52:
+		# Ranged and mage mini-bosses gracefully reposition away if crowded
+		velocity = -offset.normalized() * effective_speed * 0.78
+	elif distance > _preferred_distance:
+		velocity = offset.normalized() * effective_speed
+	else:
+		velocity = Vector2.ZERO
 	move_and_slide()
 	if _windup_time <= 0.0 and _hurt_anim_time <= 0.0:
 		_play_animation("walk" if velocity.length_squared() > 0.0 else "idle")
@@ -388,7 +698,7 @@ func _physics_process(delta: float) -> void:
 		_windup_time = maxf(0.0, _windup_time - delta)
 		if _windup_time <= 0.0:
 			_fire_attack()
-			_attack_cooldown = (0.94 if _is_enraged else 1.28) if is_final_boss else 1.65
+			_attack_cooldown = (0.94 if _is_enraged else 1.28) if is_final_boss else 1.55
 	queue_redraw()
 
 
@@ -396,8 +706,51 @@ func _update_attack_telegraph() -> void:
 	if _windup_time <= 0.0 or target == null or not is_instance_valid(target):
 		_hide_skill_telegraphs()
 		return
-	var progress := 1.0 - _windup_time / _windup_duration
+	var progress := 1.0 - _windup_time / maxf(_windup_duration, 0.01)
 	var pulse := (sin(_aura_time * 18.0) + 1.0) * 0.5
+
+	if is_mini_boss:
+		var skills: Array = _mini_boss_config.get("skills", [])
+		if _active_skill_index < 0 or _active_skill_index >= skills.size():
+			_hide_skill_telegraphs()
+			return
+		var telegraph_kind: StringName = (skills[_active_skill_index] as Dictionary).get("telegraph", &"beam")
+		_telegraph_sprite.visible = telegraph_kind in [&"beam", &"charge"]
+		_target_telegraph.visible = telegraph_kind in [&"circle", &"self"]
+		_sweep_telegraph.visible = telegraph_kind == &"sweep"
+		match telegraph_kind:
+			&"beam":
+				var beam_len := maxf(_attack_distance, 260.0)
+				_telegraph_sprite.position = _attack_direction * beam_len * 0.5
+				_telegraph_sprite.rotation = _attack_direction.angle()
+				_telegraph_sprite.scale.x = beam_len / TELEGRAPH_BEAM_REGION.size.x
+				_telegraph_sprite.scale.y = 0.28 + progress * 0.14 + pulse * 0.06
+				_telegraph_sprite.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.65 + progress * 0.28 + pulse * 0.07)
+			&"charge":
+				var charge_dist := clampf(_attack_distance, 190.0, 340.0)
+				_telegraph_sprite.position = _attack_direction * charge_dist * 0.5
+				_telegraph_sprite.rotation = _attack_direction.angle()
+				_telegraph_sprite.scale.x = charge_dist / TELEGRAPH_BEAM_REGION.size.x
+				_telegraph_sprite.scale.y = 0.50 + progress * 0.18 + pulse * 0.08
+				_telegraph_sprite.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.68 + progress * 0.26 + pulse * 0.06)
+			&"circle":
+				_target_telegraph.texture = _circle_telegraph_texture
+				_target_telegraph.global_position = _skill_target_position
+				_target_telegraph.scale = Vector2.ONE * (0.32 + progress * 0.07 + pulse * 0.02)
+				_target_telegraph.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.68 + progress * 0.28 + pulse * 0.04)
+			&"self":
+				_target_telegraph.texture = _circle_telegraph_texture
+				_target_telegraph.global_position = global_position
+				_target_telegraph.scale = Vector2.ONE * (0.38 + progress * 0.10 + pulse * 0.03)
+				_target_telegraph.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.62 + progress * 0.30 + pulse * 0.06)
+			&"sweep":
+				_sweep_telegraph.position = _attack_direction * (SWEEP_RANGE * 0.46)
+				_sweep_telegraph.rotation = _attack_direction.angle() + PI * 0.5
+				_sweep_telegraph.scale = Vector2.ONE * (0.60 + progress * 0.05)
+				_sweep_telegraph.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.64 + progress * 0.28 + pulse * 0.08)
+		_update_animated_indicator(telegraph_kind, progress)
+		return
+
 	_telegraph_sprite.visible = _active_skill_index == 0 or _active_skill_index == 3
 	_target_telegraph.visible = _active_skill_index == 1
 	_sweep_telegraph.visible = _active_skill_index == 2
@@ -409,16 +762,19 @@ func _update_attack_telegraph() -> void:
 			_telegraph_sprite.scale.x = maxf(_attack_distance, 80.0) / TELEGRAPH_BEAM_REGION.size.x
 			_telegraph_sprite.scale.y = 0.38 + progress * 0.16 + pulse * 0.08
 			_telegraph_sprite.modulate = Color(1.0, 0.85, 0.90, 0.62 + progress * 0.28 + pulse * 0.1)
+			_update_animated_indicator(&"beam", progress)
 		1:
 			_target_telegraph.texture = _circle_telegraph_texture
 			_target_telegraph.global_position = _skill_target_position
 			_target_telegraph.scale = Vector2.ONE * (0.3 + progress * 0.06 + pulse * 0.02)
 			_target_telegraph.modulate = Color(1.0, 0.28, 0.34, 0.65 + progress * 0.3 + pulse * 0.05)
+			_update_animated_indicator(&"circle", progress)
 		2:
 			_sweep_telegraph.position = _attack_direction * SWEEP_RANGE * 0.5
 			_sweep_telegraph.rotation = _attack_direction.angle() + PI * 0.5
 			_sweep_telegraph.scale = Vector2.ONE * (0.63 + progress * 0.04)
 			_sweep_telegraph.modulate = Color(1.0, 0.24, 0.32, 0.62 + progress * 0.3 + pulse * 0.08)
+			_update_animated_indicator(&"sweep", progress)
 		3:
 			var charge_dist := clampf(_attack_distance, 180.0, 320.0)
 			_telegraph_sprite.position = _attack_direction * charge_dist * 0.5
@@ -426,27 +782,364 @@ func _update_attack_telegraph() -> void:
 			_telegraph_sprite.scale.x = charge_dist / TELEGRAPH_BEAM_REGION.size.x
 			_telegraph_sprite.scale.y = 0.52 + progress * 0.18 + pulse * 0.08
 			_telegraph_sprite.modulate = Color(1.0, 0.26, 0.42, 0.66 + progress * 0.26 + pulse * 0.08)
+			_update_animated_indicator(&"charge", progress)
+
+
+func _update_animated_indicator(telegraph_kind: StringName, progress: float) -> void:
+	if not is_instance_valid(_animated_telegraph) or _animated_telegraph.sprite_frames == null:
+		return
+	var frame_idx := clampi(int(progress * 9.99), 0, 9)
+	_animated_telegraph.visible = true
+	_animated_telegraph.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.85)
+	match telegraph_kind:
+		&"circle":
+			_animated_telegraph.animation = "circle"
+			_animated_telegraph.frame = frame_idx
+			_animated_telegraph.global_position = _skill_target_position
+			_animated_telegraph.rotation = 0.0
+			_animated_telegraph.scale = Vector2.ONE * 1.18
+		&"self":
+			_animated_telegraph.animation = "circle"
+			_animated_telegraph.frame = frame_idx
+			_animated_telegraph.global_position = global_position
+			_animated_telegraph.rotation = 0.0
+			_animated_telegraph.scale = Vector2.ONE * 1.32
+		&"sweep":
+			_animated_telegraph.animation = "cone"
+			_animated_telegraph.frame = frame_idx
+			_animated_telegraph.position = _attack_direction * (SWEEP_RANGE * 0.45)
+			_animated_telegraph.rotation = _attack_direction.angle()
+			_animated_telegraph.scale = Vector2.ONE * 1.05
+		_:
+			var lane_dist := clampf(_attack_distance, 210.0, 360.0)
+			_animated_telegraph.animation = "lane"
+			_animated_telegraph.frame = frame_idx
+			_animated_telegraph.position = _attack_direction * (lane_dist * 0.5)
+			_animated_telegraph.rotation = _attack_direction.angle()
+			_animated_telegraph.scale = Vector2(lane_dist / 350.0, 0.65 if telegraph_kind == &"beam" else 0.92)
 
 
 func _fire_attack() -> void:
+	_hide_skill_telegraphs()
+	if is_mini_boss:
+		_fire_mini_boss_skill(_active_skill_id)
+		return
 	match _active_skill_index:
 		0:
-			_telegraph_sprite.visible = false
 			_fire_rift_volley()
 		1:
-			_telegraph_sprite.visible = false
-			_sweep_telegraph.visible = false
 			_fire_sigil_burst()
 		2:
-			_telegraph_sprite.visible = false
-			_target_telegraph.visible = false
-			_sweep_telegraph.visible = false
 			_fire_sanguine_sweep()
 		3:
-			_telegraph_sprite.visible = false
-			_target_telegraph.visible = false
-			_sweep_telegraph.visible = false
 			_fire_abyssal_charge()
+
+
+func _fire_mini_boss_skill(skill_id: StringName) -> void:
+	match skill_id:
+		# Floor 5: THE OSSUARY GAOLER (Melee — ONLY mini-boss that summons mobs!)
+		&"iron_cleave":
+			_execute_cone_cleave("heavy_cleave", 320.0, 0.95, 1.15, _accent_color)
+		&"gaolers_leap":
+			_begin_boss_leap(_skill_target_position, "shockwave_slam", 1.25, 128.0)
+		&"call_condemned":
+			_execute_summon_skill([&"skeleton", &"skeleton"], "summon_portal", false)
+
+		# Floor 2: WATCHMAN VEYR (Ranged)
+		&"cinder_volley":
+			_execute_projectile_spread([-0.24, 0.0, 0.24], 520.0, 640.0, 1.0, 0, "rift_volley")
+		&"sniper_lock":
+			_execute_sniper_rail_shot(840.0, 740.0, 1.45, 2)
+		&"ricochet_flares":
+			_execute_evasive_vault(-_attack_direction, 128.0)
+			_execute_projectile_spread([-0.48, -0.24, 0.0, 0.24, 0.48], 560.0, 680.0, 0.92, 1, "sniper_rail")
+
+		# Floor 3: THE BONE CANTOR (Mage)
+		&"soul_lances":
+			_execute_projectile_spread([-0.34, -0.17, 0.0, 0.17, 0.34], 470.0, 640.0, 0.9, 0, "rift_volley")
+		&"grave_eruption":
+			_execute_ground_eruption(_skill_target_position, "necro_eruption", 116.0, 1.2, 2)
+		&"requiem_ring":
+			_execute_self_nova("necro_eruption", 178.0, 1.1)
+			_execute_radial_projectile_nova(10, 410.0, 620.0, 0.88, "necro_eruption")
+
+		# Floor 4: GATEKEEPER KARN (Melee)
+		&"forge_charge":
+			_charge_time = ABYSSAL_CHARGE_DURATION + 0.04
+			_charge_hit_applied = false
+			_play_local_skill_vfx("armored_charge", _attack_direction * 54.0 + Vector2(0.0, -24.0), _attack_direction.angle(), Vector2.ONE * 1.15, _accent_color)
+			if _audio_manager != null:
+				_audio_manager.play_sfx("dash")
+		&"portcullis_slam":
+			_execute_self_nova("shockwave_slam", 195.0, 1.3)
+		&"iron_whirlwind":
+			_execute_cone_cleave("heavy_cleave", 340.0, 1.25, 1.25, _accent_color)
+			_execute_radial_projectile_nova(6, 460.0, 560.0, 0.85, "shockwave_slam")
+
+		# Floor 1: LADY VESPERS (Mage)
+		&"glacial_shards":
+			_execute_radial_projectile_nova(8, 430.0, 620.0, 0.95, "frost_nova")
+		&"abyssal_rime":
+			_execute_ground_eruption(_skill_target_position, "frost_nova", 124.0, 1.25, 0)
+		&"cryo_tempest":
+			_execute_ground_eruption(_skill_target_position, "frost_nova", 118.0, 1.15, 2)
+			_execute_arena_blink("phantom_blink")
+
+		# Floor 6: THE DREDGE STALKER (Ranged)
+		&"venom_barrage":
+			_execute_projectile_spread([-0.30, -0.10, 0.10, 0.30], 540.0, 650.0, 0.95, 0, "rift_volley")
+		&"miasma_pool":
+			_execute_ground_eruption(_skill_target_position, "venom_pool", 122.0, 1.2, 1)
+		&"acid_flank":
+			_execute_evasive_vault(_attack_direction.orthogonal(), 155.0)
+			_execute_self_nova("venom_pool", 168.0, 1.05)
+			_execute_radial_projectile_nova(6, 460.0, 600.0, 0.88, "venom_pool")
+
+		# Floor 7: ARCHON MALAKOR (Mage)
+		&"rift_meteors":
+			_execute_ground_eruption(_skill_target_position, "crimson_meteor", 124.0, 1.35, 2)
+		&"blood_spiral":
+			_execute_radial_projectile_nova(10, 450.0, 640.0, 0.95, "enrage_nova")
+		&"solar_cataclysm":
+			_execute_sniper_rail_shot(820.0, 740.0, 1.35, 2)
+			var mid_lane := _clamp_world_position_to_room(global_position + _attack_direction * 195.0)
+			_execute_ground_eruption(mid_lane, "crimson_meteor", 118.0, 1.2, 2)
+
+		# Floor 8: THE GRAVE HUNTRESS (Ranged)
+		&"phantom_fan":
+			_execute_projectile_spread([-0.34, -0.17, 0.0, 0.17, 0.34], 560.0, 660.0, 0.95, 0, "rift_volley")
+		&"execution_shot":
+			_execute_sniper_rail_shot(890.0, 760.0, 1.5, 3)
+		&"mirror_step":
+			var origin_blast := global_position
+			_execute_arena_blink("phantom_blink")
+			_execute_ground_eruption(origin_blast, "phantom_blink", 132.0, 1.15, 0)
+			if is_instance_valid(target):
+				var re_aim := target.global_position - global_position
+				if re_aim.length_squared() > 0.01:
+					_attack_direction = re_aim.normalized()
+			_execute_projectile_spread([-0.12, 0.12], 780.0, 720.0, 1.15, 2, "sniper_rail")
+
+		# Floor 9: WARDEN OF CHAINS (Melee)
+		&"chain_whirl":
+			_execute_cone_cleave("heavy_cleave", 355.0, 1.05, 1.25, _accent_color)
+		&"abyssal_hook_leap":
+			_begin_boss_leap(_skill_target_position, "shockwave_slam", 1.35, 142.0)
+		&"hellchain_stampede":
+			_charge_time = ABYSSAL_CHARGE_DURATION + 0.06
+			_charge_hit_applied = false
+			_play_local_skill_vfx("armored_charge", _attack_direction * 58.0 + Vector2(0.0, -24.0), _attack_direction.angle(), Vector2.ONE * 1.22, _accent_color)
+			_execute_radial_projectile_nova(8, 490.0, 600.0, 0.92, "shockwave_slam")
+			if _audio_manager != null:
+				_audio_manager.play_sfx("dash")
+		_:
+			_fire_rift_volley()
+
+
+func _execute_cone_cleave(vfx_name: String, reach: float, half_angle: float, dmg_mult: float, tint: Color) -> void:
+	_play_local_skill_vfx(vfx_name, _attack_direction * 98.0 + Vector2(0.0, -28.0), _attack_direction.angle(), Vector2.ONE * 1.08, tint)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("melee_impact")
+	if not is_instance_valid(target):
+		return
+	var offset := target.global_position - global_position
+	if (
+		offset.length() <= reach
+		and offset.length_squared() > 0.01
+		and absf(_attack_direction.angle_to(offset.normalized())) <= half_angle
+	):
+		target.take_damage(maxi(1, roundi(float(attack_damage) * dmg_mult)))
+
+
+func _begin_boss_leap(destination: Vector2, vfx_name: String, dmg_mult: float, radius: float) -> void:
+	var clamped_dest := _clamp_world_position_to_room(destination)
+	_leap_start = global_position
+	_leap_destination = clamped_dest
+	_leap_duration = 0.36
+	_leap_time = _leap_duration
+	_leap_vfx_name = vfx_name
+	_leap_damage_mult = dmg_mult
+	_leap_radius = radius
+	if _audio_manager != null:
+		_audio_manager.play_sfx("dash")
+
+
+func _finish_boss_leap() -> void:
+	_play_local_skill_vfx(_leap_vfx_name, Vector2(0.0, -14.0), 0.0, Vector2.ONE * 1.05, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_ground_impact")
+	if is_instance_valid(target) and target.global_position.distance_to(global_position) <= _leap_radius:
+		target.take_damage(maxi(1, roundi(float(attack_damage) * _leap_damage_mult)))
+
+
+func _execute_projectile_spread(angles: Array, speed: float, max_range: float, dmg_mult: float, pierce: int, vfx_name: String) -> void:
+	_play_local_skill_vfx(vfx_name, _attack_direction * 94.0 + Vector2(0.0, -28.0), _attack_direction.angle(), Vector2.ONE * 0.88, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("crossbow_fire")
+	var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
+	for angle in angles:
+		_spawn_boss_projectile(_attack_direction.rotated(float(angle)), dmg, speed, max_range, pierce, 1.15)
+
+
+func _execute_sniper_rail_shot(speed: float, max_range: float, dmg_mult: float, pierce: int) -> void:
+	_play_local_skill_vfx("sniper_rail", _attack_direction * 154.0 + Vector2(0.0, -26.0), _attack_direction.angle(), Vector2.ONE * 1.05, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_shadow_shot")
+	var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
+	_spawn_boss_projectile(_attack_direction, dmg, speed, max_range, pierce, 1.45)
+
+
+func _execute_radial_projectile_nova(count: int, speed: float, max_range: float, dmg_mult: float, vfx_name: String) -> void:
+	_play_local_skill_vfx(vfx_name, Vector2(0.0, -24.0), 0.0, Vector2.ONE * 1.12, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_volley")
+	var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
+	for i in range(count):
+		var ang := (TAU * float(i) / float(maxi(1, count))) + _aura_time * 0.4
+		_spawn_boss_projectile(Vector2(cos(ang), sin(ang)), dmg, speed, max_range, 0, 1.12)
+
+
+func _execute_ground_eruption(center: Vector2, vfx_name: String, radius: float, dmg_mult: float, extra_blasts: int) -> void:
+	_target_telegraph.texture = _burst_telegraph_texture
+	_target_telegraph.global_position = center
+	_target_telegraph.scale = Vector2.ONE * 0.42
+	_target_telegraph.modulate = _accent_color
+	_target_telegraph.visible = true
+	_skill_effect_time = 0.3
+	_play_world_skill_vfx(vfx_name, center + Vector2(0.0, -24.0), 0.0, Vector2.ONE * 1.05, Color.WHITE)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_ground_impact")
+	var blast_centers: Array[Vector2] = [center]
+	for i in range(extra_blasts):
+		var ang := _attack_direction.angle() + (0.95 if i % 2 == 0 else -0.95)
+		var extra_pos := _clamp_world_position_to_room(center + Vector2(cos(ang), sin(ang)) * 124.0)
+		blast_centers.append(extra_pos)
+		_spawn_transient_vfx(vfx_name, extra_pos + Vector2(0.0, -20.0), Vector2.ONE * 0.86, Color.WHITE)
+	if is_instance_valid(target):
+		var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
+		for blast_pos in blast_centers:
+			if target.global_position.distance_to(blast_pos) <= radius:
+				target.take_damage(dmg)
+				break
+
+
+func _execute_self_nova(vfx_name: String, radius: float, dmg_mult: float) -> void:
+	_play_local_skill_vfx(vfx_name, Vector2(0.0, -18.0), 0.0, Vector2.ONE * 1.24, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_ground_impact")
+	if is_instance_valid(target) and target.global_position.distance_to(global_position) <= radius:
+		target.take_damage(maxi(1, roundi(float(attack_damage) * dmg_mult)))
+
+
+func _execute_summon_skill(archetypes: Array[StringName], vfx_name: String, play_local: bool = true) -> void:
+	if play_local:
+		_play_local_skill_vfx(vfx_name, Vector2(0.0, -22.0), 0.0, Vector2.ONE * 1.0, _accent_color)
+	else:
+		_play_world_skill_vfx(vfx_name, global_position + Vector2(0.0, -24.0), 0.0, Vector2.ONE * 1.05, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("echo")
+	summon_minions_requested.emit(archetypes, global_position, _accent_color)
+
+
+func _execute_evasive_vault(direction: Vector2, distance: float) -> void:
+	var step_dir := direction.normalized() if direction.length_squared() > 0.01 else Vector2.UP
+	var dest := _clamp_world_position_to_room(global_position + step_dir * distance)
+	_spawn_transient_vfx("phantom_blink", global_position + Vector2(0.0, -24.0), Vector2.ONE * 0.78, _accent_color)
+	global_position = dest
+	if _audio_manager != null:
+		_audio_manager.play_sfx("dash")
+
+
+func _execute_arena_blink(vfx_name: String) -> void:
+	_spawn_transient_vfx(vfx_name, global_position + Vector2(0.0, -24.0), Vector2.ONE * 0.95, _accent_color)
+	var flank_sign := 1.0 if (_next_skill_index % 2 == 0) else -1.0
+	var base := target.global_position if is_instance_valid(target) else global_position
+	var blink_offset := (_attack_direction.orthogonal() * flank_sign * 210.0) - _attack_direction * 110.0
+	global_position = _clamp_world_position_to_room(base + blink_offset)
+	_play_local_skill_vfx(vfx_name, Vector2(0.0, -24.0), 0.0, Vector2.ONE * 0.95, _accent_color)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_phantom_vault")
+
+
+func _spawn_boss_projectile(
+	direction: Vector2,
+	dmg: int,
+	speed: float,
+	max_range: float,
+	pierce: int,
+	scale_mult: float
+) -> void:
+	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
+	if pool == null:
+		push_error("The projectile pool autoload is unavailable.")
+		return
+	var projectile := pool.spawn(
+		get_parent(),
+		direction,
+		dmg,
+		speed,
+		max_range,
+		"BossProjectile",
+		&"player",
+		pierce
+	)
+	if projectile != null:
+		projectile.global_position = global_position + direction.normalized() * 40.0
+		if projectile.has_method("set_tinted_visuals"):
+			projectile.call("set_tinted_visuals", _secondary_color, _accent_color, _accent_color, scale_mult)
+
+
+static func _get_additive_vfx_material() -> CanvasItemMaterial:
+	if _additive_vfx_material == null:
+		_additive_vfx_material = CanvasItemMaterial.new()
+		_additive_vfx_material.blend_mode = CanvasItemMaterial.BLEND_MODE_ADD
+	return _additive_vfx_material
+
+
+func _ensure_bloom_overlay(host: AnimatedSprite2D) -> AnimatedSprite2D:
+	var existing := host.get_node_or_null("BloomOverlay") as AnimatedSprite2D
+	if existing != null:
+		return existing
+	var bloom := AnimatedSprite2D.new()
+	bloom.name = "BloomOverlay"
+	bloom.sprite_frames = _skill_vfx_frames
+	bloom.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bloom.material = _get_additive_vfx_material()
+	bloom.scale = Vector2.ONE * 1.14
+	bloom.modulate = Color(1.0, 1.0, 1.0, 0.52)
+	bloom.z_index = 1
+	host.add_child(bloom)
+	return bloom
+
+
+func _spawn_transient_vfx(anim_name: String, world_pos: Vector2, vfx_scale: Vector2, tint: Color) -> void:
+	if _skill_vfx_frames == null or not _skill_vfx_frames.has_animation(anim_name) or get_parent() == null:
+		return
+	var fx := AnimatedSprite2D.new()
+	fx.name = "BossSkillBurstVfx"
+	fx.sprite_frames = _skill_vfx_frames
+	fx.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx.scale = vfx_scale
+	fx.modulate = tint
+	fx.z_index = 3
+	var bloom := _ensure_bloom_overlay(fx)
+	get_parent().add_child(fx)
+	fx.global_position = world_pos
+	fx.animation_finished.connect(fx.queue_free)
+	fx.play(anim_name)
+	bloom.play(anim_name)
+
+
+func _clamp_world_position_to_room(world_pos: Vector2) -> Vector2:
+	var cursor: Node = get_parent()
+	while cursor != null:
+		if cursor.has_method("clamp_point_to_playable_area"):
+			var room_node := cursor as Node2D
+			var local_pt := room_node.to_local(world_pos)
+			var clamped_local: Vector2 = cursor.call("clamp_point_to_playable_area", local_pt, 62.0)
+			return room_node.to_global(clamped_local)
+		cursor = cursor.get_parent()
+	return world_pos
 
 
 func _fire_rift_volley() -> void:
@@ -514,7 +1207,7 @@ func _fire_abyssal_charge() -> void:
 		_audio_manager.play_sfx("dash")
 
 
-func _play_local_skill_vfx(anim_name: String, local_offset: Vector2, rot: float, vfx_scale: Vector2) -> void:
+func _play_local_skill_vfx(anim_name: String, local_offset: Vector2, rot: float, vfx_scale: Vector2, tint: Color = Color.WHITE) -> void:
 	if not is_instance_valid(_skill_vfx_sprite) or _skill_vfx_sprite.sprite_frames == null:
 		return
 	if not _skill_vfx_sprite.sprite_frames.has_animation(anim_name):
@@ -522,12 +1215,17 @@ func _play_local_skill_vfx(anim_name: String, local_offset: Vector2, rot: float,
 	_skill_vfx_sprite.position = local_offset
 	_skill_vfx_sprite.rotation = rot
 	_skill_vfx_sprite.scale = vfx_scale
+	_skill_vfx_sprite.modulate = tint
 	_skill_vfx_sprite.visible = true
 	_skill_vfx_sprite.frame = 0
 	_skill_vfx_sprite.play(anim_name)
+	var bloom := _skill_vfx_sprite.get_node_or_null("BloomOverlay") as AnimatedSprite2D
+	if bloom != null:
+		bloom.frame = 0
+		bloom.play(anim_name)
 
 
-func _play_world_skill_vfx(anim_name: String, world_pos: Vector2, rot: float, vfx_scale: Vector2) -> void:
+func _play_world_skill_vfx(anim_name: String, world_pos: Vector2, rot: float, vfx_scale: Vector2, tint: Color = Color.WHITE) -> void:
 	if not is_instance_valid(_world_skill_vfx_sprite) or _world_skill_vfx_sprite.sprite_frames == null:
 		return
 	if not _world_skill_vfx_sprite.sprite_frames.has_animation(anim_name):
@@ -535,9 +1233,14 @@ func _play_world_skill_vfx(anim_name: String, world_pos: Vector2, rot: float, vf
 	_world_skill_vfx_sprite.global_position = world_pos
 	_world_skill_vfx_sprite.rotation = rot
 	_world_skill_vfx_sprite.scale = vfx_scale
+	_world_skill_vfx_sprite.modulate = tint
 	_world_skill_vfx_sprite.visible = true
 	_world_skill_vfx_sprite.frame = 0
 	_world_skill_vfx_sprite.play(anim_name)
+	var bloom := _world_skill_vfx_sprite.get_node_or_null("BloomOverlay") as AnimatedSprite2D
+	if bloom != null:
+		bloom.frame = 0
+		bloom.play(anim_name)
 
 
 func _hide_skill_telegraphs() -> void:
@@ -547,6 +1250,8 @@ func _hide_skill_telegraphs() -> void:
 		_target_telegraph.visible = false
 	if is_instance_valid(_sweep_telegraph):
 		_sweep_telegraph.visible = false
+	if is_instance_valid(_animated_telegraph):
+		_animated_telegraph.visible = false
 
 
 func _create_telegraph_texture(region: Rect2) -> AtlasTexture:
@@ -557,6 +1262,26 @@ func _create_telegraph_texture(region: Rect2) -> AtlasTexture:
 
 
 func _update_art() -> void:
+	if is_mini_boss:
+		var folder := str(_mini_boss_config.get("folder", ""))
+		var portrait := load("%s/portrait.png" % folder) as Texture2D
+		if portrait != null:
+			_art_sprite.texture = portrait
+		else:
+			_art_sprite.texture = PREVIOUS_SELF_ART
+		var art_size := _art_sprite.texture.get_size()
+		var target_height := 168.0
+		if art_size.y > 0.0:
+			_art_sprite.scale = Vector2.ONE * (target_height / art_size.y)
+		if _animation_sprite != null:
+			_animation_sprite.sprite_frames = _get_mini_boss_frames(boss_id, folder)
+			_animation_sprite.scale = Vector2.ONE * (target_height / 192.0)
+			_base_anim_offset = Vector2(0.0, -42.0)
+			_animation_sprite.position = _base_anim_offset
+			_art_sprite.visible = false
+			_play_animation("idle")
+		return
+
 	_art_sprite.texture = FINAL_BOSS_ART if is_final_boss else PREVIOUS_SELF_ART
 	var art_size := _art_sprite.texture.get_size()
 	var target_height := 206.0 if is_final_boss else 148.0
@@ -567,15 +1292,42 @@ func _update_art() -> void:
 				_final_boss_frames = _build_hollow_warden_frames()
 			_animation_sprite.sprite_frames = _final_boss_frames
 			_animation_sprite.scale = Vector2.ONE * (target_height / 184.0)
-			_animation_sprite.position = Vector2(0.0, -56.0)
+			_base_anim_offset = Vector2(0.0, -56.0)
+			_animation_sprite.position = _base_anim_offset
 		else:
 			if _previous_self_frames == null:
 				_previous_self_frames = _build_previous_self_frames()
 			_animation_sprite.sprite_frames = _previous_self_frames
 			_animation_sprite.scale = Vector2.ONE * (target_height / 196.0)
-			_animation_sprite.position = Vector2(0.0, -20.0)
+			_base_anim_offset = Vector2(0.0, -20.0)
+			_animation_sprite.position = _base_anim_offset
 		_art_sprite.visible = false
 		_play_animation("idle")
+
+
+static func _get_mini_boss_frames(id: StringName, folder: String) -> SpriteFrames:
+	if _mini_boss_frames_cache.has(id):
+		return _mini_boss_frames_cache[id] as SpriteFrames
+	var idle_tex := load("%s/idle_sheet.png" % folder) as Texture2D
+	var walk_tex := load("%s/walk_sheet.png" % folder) as Texture2D
+	var atk_tex := load("%s/attack_sheet.png" % folder) as Texture2D
+	var hurt_tex := load("%s/hurt_sheet.png" % folder) as Texture2D
+	var death_tex := load("%s/death_sheet.png" % folder) as Texture2D
+	if idle_tex == null or walk_tex == null or atk_tex == null:
+		push_error("Mini-boss animation sheets missing in %s" % folder)
+		return _build_previous_self_frames()
+	var specs := [
+		{"name": "idle", "texture": idle_tex, "frames": 10, "w": MINI_BOSS_CELL_SIZE, "h": MINI_BOSS_CELL_SIZE, "fps": 10.5, "loop": true},
+		{"name": "walk", "texture": walk_tex, "frames": 10, "w": MINI_BOSS_CELL_SIZE, "h": MINI_BOSS_CELL_SIZE, "fps": 12.5, "loop": true},
+		{"name": "attack", "texture": atk_tex, "frames": 12, "w": MINI_BOSS_CELL_SIZE, "h": MINI_BOSS_CELL_SIZE, "fps": 16.0, "loop": false},
+	]
+	if hurt_tex != null:
+		specs.append({"name": "hurt", "texture": hurt_tex, "frames": 6, "w": MINI_BOSS_CELL_SIZE, "h": MINI_BOSS_CELL_SIZE, "fps": 14.0, "loop": false})
+	if death_tex != null:
+		specs.append({"name": "death", "texture": death_tex, "frames": 10, "w": MINI_BOSS_CELL_SIZE, "h": MINI_BOSS_CELL_SIZE, "fps": 11.5, "loop": false})
+	var built := _build_strip_frames(specs)
+	_mini_boss_frames_cache[id] = built
+	return built
 
 
 static func _build_hollow_warden_frames() -> SpriteFrames:
@@ -659,23 +1411,24 @@ func _play_animation(animation_name: String) -> void:
 func _draw() -> void:
 	if _is_dying:
 		return
-	var ring_radius := 88.0 if is_final_boss else 68.0
-	var name_y := -136.0 if is_final_boss else -94.0
-	var skill_y := -152.0 if is_final_boss else -110.0
+	var ring_radius := 88.0 if is_final_boss else 70.0
+	var name_y := -136.0 if is_final_boss else -112.0
+	var skill_y := -152.0 if is_final_boss else -128.0
 	if is_attack_telegraphed():
-		var progress := 1.0 - _windup_time / _windup_duration
-		var telegraph_color := Color(1.0, 0.35, 0.50, 0.55 + progress * 0.45) if _is_enraged else Color(1.0, 0.75, 0.38, 0.45 + progress * 0.5)
-		draw_arc(Vector2(0.0, -14.0 if is_final_boss else 0.0), ring_radius + progress * 16.0, 0.0, TAU, 44, telegraph_color, 4.5, true)
+		var progress := 1.0 - _windup_time / maxf(_windup_duration, 0.01)
+		var telegraph_color := Color(1.0, 0.35, 0.50, 0.55 + progress * 0.45) if _is_enraged else Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.48 + progress * 0.48)
+		draw_arc(Vector2(0.0, -14.0 if is_final_boss else -8.0), ring_radius + progress * 16.0, 0.0, TAU, 44, telegraph_color, 4.5, true)
 	var font := ThemeDB.fallback_font
 	var title := "%s  [ENRAGED]" % boss_name if _is_enraged else boss_name
-	draw_string(font, Vector2(-116.0, name_y), title, HORIZONTAL_ALIGNMENT_CENTER, 232.0, 11, Color("ff8fa2") if _is_enraged else Color("f5d9e8"))
+	draw_string(font, Vector2(-124.0, name_y), title, HORIZONTAL_ALIGNMENT_CENTER, 248.0, 11, Color("ff8fa2") if _is_enraged else _secondary_color)
 	if is_attack_telegraphed():
+		var display_skill: String = _active_skill_name if not _active_skill_name.is_empty() else str(BOSS_SKILL_NAMES[_active_skill_index % BOSS_SKILL_NAMES.size()])
 		draw_string(
 			font,
-			Vector2(-120.0, skill_y),
-			BOSS_SKILL_NAMES[_active_skill_index],
+			Vector2(-126.0, skill_y),
+			display_skill,
 			HORIZONTAL_ALIGNMENT_CENTER,
-			240.0,
+			252.0,
 			11,
-			Color("ff8996")
+			_accent_color.lightened(0.25)
 		)

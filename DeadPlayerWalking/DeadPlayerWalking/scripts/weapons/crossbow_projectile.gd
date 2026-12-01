@@ -20,6 +20,7 @@ var _hit_target_ids: Dictionary = {}
 var _shadow_visuals := false
 var _phantom_visuals := false
 var _boss_rift_visuals := false
+var _custom_impact_color := Color.TRANSPARENT
 var _boss_rift_sprite: AnimatedSprite2D
 var _shadow_trail_gradient: Gradient
 var _phantom_trail_gradient: Gradient
@@ -88,6 +89,7 @@ func reinitialize(
 	_shadow_visuals = false
 	_phantom_visuals = false
 	_boss_rift_visuals = false
+	_custom_impact_color = Color.TRANSPARENT
 	if is_instance_valid(_boss_rift_sprite):
 		_boss_rift_sprite.visible = false
 	_trail_positions.clear()
@@ -143,6 +145,22 @@ func set_phantom_visuals() -> void:
 		_phantom_trail_gradient.set_color(0, Color(0.24, 0.92, 0.78, 0.06))
 		_phantom_trail_gradient.set_color(1, Color("72f6d4"))
 	_trail.gradient = _phantom_trail_gradient
+
+
+func set_tinted_visuals(body_color: Color, glow_color: Color, trail_color: Color, scale_mult: float = 1.0) -> void:
+	_custom_impact_color = glow_color
+	_projectile_sprite.visible = true
+	_projectile_sprite.modulate = body_color
+	_glow_sprite.modulate = glow_color
+	_projectile_sprite.scale = _projectile_base_scale * scale_mult
+	_glow_sprite.scale = _glow_base_scale * scale_mult
+	_trail.default_color = trail_color
+	var grad := Gradient.new()
+	var tail := trail_color
+	tail.a = 0.08
+	grad.set_color(0, tail)
+	grad.set_color(1, trail_color)
+	_trail.gradient = grad
 
 
 func set_boss_rift_visuals() -> void:
@@ -231,7 +249,9 @@ func _on_body_entered(body: Node2D) -> void:
 	_impact_sprite.visible = true
 	_impact_sprite.scale = Vector2.ONE * 0.035
 	_impact_sprite.modulate = (
-		Color("ff5c7c")
+		_custom_impact_color
+		if _custom_impact_color.a > 0.01
+		else Color("ff5c7c")
 		if _boss_rift_visuals
 		else Color("ffb0bd")
 		if target_group == &"player"

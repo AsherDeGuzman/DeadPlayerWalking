@@ -8,6 +8,7 @@ signal floor_cleared(floor_number: int)
 signal potion_collected(stack_count: int)
 signal scrap_collected(amount: int)
 signal soul_collected(amount: int)
+signal first_kill_soul_claimed
 
 @export var player_scene: PackedScene
 @export var enemy_scene: PackedScene
@@ -33,6 +34,7 @@ var saved_echoes: Array[Dictionary] = []
 var run_number: int = 1
 var points_total: int = 0
 var souls_total: int = 0
+var guarantee_first_kill_soul: bool = false
 
 var _player: RunnerController
 var _hud: CanvasLayer
@@ -80,7 +82,7 @@ func _ready() -> void:
 	)
 	_player.potion_count_changed.connect(_hud.set_potion_count)
 	_player.attack_performed.connect(func() -> void:
-		var effect_name := "crossbow_fire" if _player.get_current_weapon_id() == &"warden_crossbow" else "attack"
+		var effect_name := "crossbow_fire" if _player.is_ranged_class() else "attack"
 		_audio_manager.play_sfx(effect_name)
 	)
 	_player.dodge_started.connect(_audio_manager.play_sfx.bind("dash"))
@@ -96,7 +98,6 @@ func _ready() -> void:
 
 	if _touch_controls != null:
 		_touch_controls.attack_pressed.connect(_player.request_attack)
-		_touch_controls.weapon_switch_pressed.connect(_player.switch_weapon)
 		_touch_controls.dodge_pressed.connect(_player.request_dodge)
 		_touch_controls.interact_pressed.connect(_try_interact)
 		_touch_controls.target_tapped.connect(_on_target_tapped)
@@ -110,13 +111,15 @@ func begin_run(
 	echoes: Array[Dictionary],
 	new_run_number: int,
 	starting_points: int,
-	starting_souls: int = 0
+	starting_souls: int = 0,
+	guarantee_first_soul: bool = false
 ) -> void:
 	run_stats = stats.duplicate(true)
 	saved_echoes = echoes.duplicate(true)
 	run_number = new_run_number
 	points_total = starting_points
 	souls_total = starting_souls
+	guarantee_first_kill_soul = guarantee_first_soul
 	_floor_index = 0
 	_room_index = 0
 	_transition_pending = false
@@ -132,7 +135,14 @@ func begin_run(
 	_hud.call("set_points", points_total)
 	if _hud.has_method("set_souls"):
 		_hud.call("set_souls", souls_total)
-	if _hud.has_method("set_skill_unlocks"):
+	if _hud.has_method("set_class_loadout"):
+		var eq_raw: Variant = run_stats.get("equipped_skills", ["", "", ""])
+		var eq_arr: Array[String] = ["", "", ""]
+		if typeof(eq_raw) == TYPE_ARRAY:
+			for i in range(mini(3, (eq_raw as Array).size())):
+				eq_arr[i] = str((eq_raw as Array)[i])
+		_hud.call("set_class_loadout", str(run_stats.get("player_class", "swordsman")), eq_arr, run_stats.get("skill_levels", {}))
+	elif _hud.has_method("set_skill_unlocks"):
 		_hud.call("set_skill_unlocks", run_stats.get("skill_upgrades", {}))
 	_load_current_room()
 
@@ -212,6 +222,7 @@ func _load_current_room() -> void:
 		0.0,
 		-float(_get_global_room_index()) * DungeonRoom.ROOM_SIZE.y
 	)
+	_current_room.guarantee_first_kill_soul = guarantee_first_kill_soul
 	_current_room.configure(
 		floor_definition,
 		_room_index,
@@ -227,6 +238,7 @@ func _load_current_room() -> void:
 	_current_room.potion_collected.connect(_on_potion_collected)
 	_current_room.scrap_collected.connect(_on_scrap_collected)
 	_current_room.soul_collected.connect(_on_soul_collected)
+	_current_room.first_kill_soul_claimed.connect(_on_first_kill_soul_claimed)
 	_current_room.boss_encounter_started.connect(_on_boss_encounter_started)
 	_current_room.boss_health_changed.connect(_hud.set_boss_health)
 	_current_room.boss_defeated.connect(_on_boss_defeated)
@@ -235,6 +247,11 @@ func _load_current_room() -> void:
 	_player.global_position = _current_room.to_global(Vector2(640.0, 610.0))
 	_player.velocity = Vector2.ZERO
 	_update_hud_location(floor_definition)
+
+
+func _on_first_kill_soul_claimed() -> void:
+	guarantee_first_kill_soul = false
+	first_kill_soul_claimed.emit()
 
 
 func _on_target_tapped(screen_position: Vector2) -> void:

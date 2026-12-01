@@ -7,4 +7,5 @@ script = ExtResource("1_floor")
 floor_number = 2
 base_enemy_count = 4
 healing_room_index = 0
+boss_id = &"crypt_marksman"
 theme_color = Color(0.160784, 0.211765, 0.227451, 1)
