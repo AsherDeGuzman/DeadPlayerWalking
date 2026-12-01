@@ -89,6 +89,8 @@ var _overlay_layer: CanvasLayer
 var _is_between_runs := false
 var _workshop_tab := "stats"
 var _selected_equip_slot := 0
+var _selected_skill_id := ""
+var _subwindow_return := "workshop"
 var _last_gacha_results: Array[Dictionary] = []
 var _play_gacha_anim := false
 var _pending_profile_username := ""
@@ -258,36 +260,33 @@ func show_title_screen() -> void:
 		Vector2(card_width, 76.0)
 	)
 
-	var menu_buttons := [
-		{"number": "01", "text": "ENTER THE DUNGEON", "primary": true, "action": _begin_run},
-		{"number": "02", "text": "PERMANENT UPGRADES", "primary": false, "action": _show_workshop.bind(false, 0, false)},
-		{"number": "03", "text": "SETTINGS", "primary": false, "action": _show_settings.bind(false)},
-		{"number": "04", "text": "EXIT GAME", "primary": false, "action": _exit_game},
+	var full_buttons := [
+		{"number": "01", "text": "ENTER THE DUNGEON", "primary": true, "action": _begin_run, "y": 462.0, "h": 48.0},
+		{"number": "02", "text": "PERMANENT UPGRADES", "primary": false, "action": _show_workshop.bind(false, 0, false), "y": 518.0, "h": 44.0},
 	]
-	for index in menu_buttons.size():
-		var menu_button: Dictionary = menu_buttons[index]
+	for menu_button in full_buttons:
 		var is_primary := bool(menu_button["primary"])
 		var button := _add_button(
 			_screen_root,
 			str(menu_button["text"]),
-			Vector2(72.0, 466.0 + float(index) * 58.0),
-			Vector2(484.0, 50.0),
+			Vector2(72.0, float(menu_button["y"])),
+			Vector2(484.0, float(menu_button["h"])),
 			Color.WHITE,
 			menu_button["action"],
 			is_primary
 		)
-		button.add_theme_font_size_override("font_size", 18)
+		button.add_theme_font_size_override("font_size", 17 if is_primary else 15)
 		button.add_theme_color_override("font_color", Color("faf2eb") if is_primary else Color("efe5df"))
 		button.add_theme_color_override("font_hover_color", Color("fff4e8"))
 		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX if is_primary else BTN_SECONDARY_TEX, 76.0))
-		button.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 76.0))
-		button.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_HOVER_TEX, 76.0, Color(0.88, 0.80, 0.82, 1.0)))
-		button.add_theme_stylebox_override("focus", _make_gothic_button_style(BTN_HOVER_TEX, 76.0))
+		button.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX if is_primary else BTN_SECONDARY_TEX, 72.0))
+		button.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 72.0))
+		button.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_HOVER_TEX, 72.0, Color(0.88, 0.80, 0.82, 1.0)))
+		button.add_theme_stylebox_override("focus", _make_gothic_button_style(BTN_HOVER_TEX, 72.0))
 		var number_label := _add_label(
 			button,
 			str(menu_button["number"]),
-			Vector2(30.0, 0.0),
+			Vector2(28.0, 0.0),
 			Vector2(36.0, button.size.y),
 			13,
 			Color("ffd296") if is_primary else Color("ff6574")
@@ -296,13 +295,50 @@ func show_title_screen() -> void:
 		var chevron := _add_label(
 			button,
 			"›",
-			Vector2(button.size.x - 46.0, 0.0),
+			Vector2(button.size.x - 44.0, 0.0),
 			Vector2(24.0, button.size.y),
-			24,
+			22,
 			Color("ffd296") if is_primary else Color("a87e8c"),
 			HORIZONTAL_ALIGNMENT_CENTER
 		)
 		chevron.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+
+	var split_rows := [
+		[
+			{"number": "03", "text": "SKILLS & LOADOUT", "tint": Color(0.76, 0.90, 1.0, 1.0), "num_col": Color("86d6ff"), "action": _show_skills_window.bind("menu")},
+			{"number": "04", "text": "SOUL GACHA", "tint": Color(1.0, 0.88, 0.58, 1.0), "num_col": Color("ffd048"), "action": _show_gacha_window.bind("menu")},
+		],
+		[
+			{"number": "05", "text": "SETTINGS", "tint": Color.WHITE, "num_col": Color("ff6574"), "action": _show_settings.bind(false)},
+			{"number": "06", "text": "EXIT GAME", "tint": Color.WHITE, "num_col": Color("ff6574"), "action": _exit_game},
+		],
+	]
+	for r_idx in range(split_rows.size()):
+		var row_items: Array = split_rows[r_idx]
+		var ry := 570.0 + float(r_idx) * 52.0
+		for c_idx in range(row_items.size()):
+			var item: Dictionary = row_items[c_idx]
+			var bx := 72.0 + float(c_idx) * 248.0
+			var sbtn := _add_button(
+				_screen_root,
+				str(item["text"]),
+				Vector2(bx, ry),
+				Vector2(236.0, 44.0),
+				Color.WHITE,
+				item["action"],
+				false
+			)
+			sbtn.add_theme_font_size_override("font_size", 13)
+			sbtn.add_theme_color_override("font_color", Color("f2eae4"))
+			sbtn.add_theme_color_override("font_hover_color", Color("fff8ec"))
+			sbtn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+			var tint: Color = item["tint"]
+			sbtn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_SECONDARY_TEX, 54.0, tint))
+			sbtn.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 54.0, tint))
+			sbtn.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_HOVER_TEX, 54.0, tint.darkened(0.14)))
+			sbtn.add_theme_stylebox_override("focus", _make_gothic_button_style(BTN_HOVER_TEX, 54.0, tint))
+			var num_lbl := _add_label(sbtn, str(item["number"]), Vector2(20.0, 0.0), Vector2(30.0, sbtn.size.y), 11, item["num_col"])
+			num_lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 
 func _begin_run() -> void:
@@ -517,214 +553,252 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 	card.name = "UpgradeCard"
 	var card_content := _panel_content(card)
 
-	_add_label(card_content, "SCRAP", Vector2(18, 8), Vector2(96, 18), 10, Color("e3b57f"))
-	_add_label(card_content, "%d" % points, Vector2(18, 26), Vector2(102, 36), 24, Color("ffd28d"))
-	_add_label(card_content, "SOULS", Vector2(124, 8), Vector2(96, 18), 10, Color("86d6ff"))
-	_add_label(card_content, "%d" % souls, Vector2(124, 26), Vector2(96, 36), 24, Color("a6e3ff"))
-
-	var stats_tab_btn := _add_button(
-		card_content,
-		"STATS",
-		Vector2(226, 18),
-		Vector2(126, 44),
-		Color.WHITE,
-		_set_workshop_tab.bind("stats"),
-		_workshop_tab == "stats"
-	)
-	stats_tab_btn.name = "StatsTabButton"
-	stats_tab_btn.add_theme_font_size_override("font_size", 11)
-
-	var skills_tab_btn := _add_button(
-		card_content,
-		"SKILLS (EQUIP)",
-		Vector2(358, 18),
-		Vector2(142, 44),
-		Color.WHITE,
-		_set_workshop_tab.bind("skills"),
-		_workshop_tab == "skills"
-	)
-	skills_tab_btn.name = "SkillsTabButton"
-	skills_tab_btn.add_theme_font_size_override("font_size", 11)
-	if _workshop_tab == "skills":
-		skills_tab_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.72, 0.90, 1.0, 1.0)))
-
-	var gacha_tab_btn := _add_button(
-		card_content,
-		"GACHA",
-		Vector2(506, 18),
-		Vector2(132, 44),
-		Color.WHITE,
-		_set_workshop_tab.bind("gacha"),
-		_workshop_tab == "gacha"
-	)
-	gacha_tab_btn.name = "GachaTabButton"
-	gacha_tab_btn.add_theme_font_size_override("font_size", 11)
-	if _workshop_tab == "gacha":
-		gacha_tab_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(1.0, 0.84, 0.45, 1.0)))
-
+	_add_label(card_content, "SCRAP", Vector2(20, 10), Vector2(110, 18), 10, Color("e3b57f"))
+	_add_label(card_content, "%d" % points, Vector2(20, 28), Vector2(124, 34), 24, Color("ffd28d"))
+	_add_label(card_content, "SOULS", Vector2(150, 10), Vector2(110, 18), 10, Color("86d6ff"))
+	_add_label(card_content, "%d" % souls, Vector2(150, 28), Vector2(120, 34), 24, Color("a6e3ff"))
+	_add_label(card_content, "PERMANENT STAT FORGE", Vector2(310, 24), Vector2(326, 28), 15, Color("f6efe4"), HORIZONTAL_ALIGNMENT_RIGHT)
 	_add_color_rect(card_content, "CardHeaderRule", Vector2(18, 72), Vector2(620, 1), Color("3c2430"))
 
-	if _workshop_tab == "gacha":
-		_build_gacha_tab(card_content, souls)
-	elif _workshop_tab == "skills":
-		_build_skills_loadout_tab(card_content)
-	else:
-		var upgrades: Dictionary = snapshot["upgrades"]
-		var stats: Dictionary = _run_manager.get_player_stats()
-		var cdef := _run_manager.get_class_definition()
-		var rows := [
-			{"id": "health", "name": "VITALS", "detail": "+20 MAX HP  /  NOW %d" % int(stats["max_health"])},
-			{"id": "damage", "name": "POWER", "detail": "+2 BASE DAMAGE  /  NOW %d" % int(stats["attack_damage"])},
-			{"id": "speed", "name": "MOBILITY", "detail": "+10 SPEED  /  NOW %d" % int(stats["move_speed"])},
-			{"id": "weapon", "name": str(cdef["weapon_name"]), "detail": "+10%% CLASS WEAPON & SKILL DMG  /  %.0f%% TOTAL" % (float(stats["weapon_damage_multiplier"]) * 100.0)},
-		]
+	var upgrades: Dictionary = snapshot["upgrades"]
+	var stats: Dictionary = _run_manager.get_player_stats()
+	var cdef := _run_manager.get_class_definition()
+	var rows := [
+		{"id": "health", "name": "VITALS", "detail": "+20 MAX HP  /  NOW %d" % int(stats["max_health"])},
+		{"id": "damage", "name": "POWER", "detail": "+2 BASE DAMAGE  /  NOW %d" % int(stats["attack_damage"])},
+		{"id": "speed", "name": "MOBILITY", "detail": "+10 SPEED  /  NOW %d" % int(stats["move_speed"])},
+		{"id": "weapon", "name": str(cdef["weapon_name"]), "detail": "+10%% CLASS WEAPON & SKILL DMG  /  %.0f%% TOTAL" % (float(stats["weapon_damage_multiplier"]) * 100.0)},
+	]
 
-		var row_y := 96.0
-		var row_step := 98.0
-		for row in rows:
-			var upgrade_id: String = row["id"]
-			var definition: Dictionary = PersistentRunManager.UPGRADE_DEFINITIONS[upgrade_id]
-			var level := int(upgrades.get(upgrade_id, 0))
-			var maximum_level := int(PersistentRunManager.UPGRADE_MAX_LEVELS[upgrade_id])
-			var price := int(_run_manager.get_upgrade_cost(upgrade_id))
-			var maxed := _run_manager.is_upgrade_maxed(upgrade_id)
-			var can_afford := not maxed and points >= price
+	var row_y := 94.0
+	var row_step := 106.0
+	for row in rows:
+		var upgrade_id: String = row["id"]
+		var definition: Dictionary = PersistentRunManager.UPGRADE_DEFINITIONS[upgrade_id]
+		var level := int(upgrades.get(upgrade_id, 0))
+		var maximum_level := int(PersistentRunManager.UPGRADE_MAX_LEVELS[upgrade_id])
+		var price := int(_run_manager.get_upgrade_cost(upgrade_id))
+		var maxed := _run_manager.is_upgrade_maxed(upgrade_id)
+		var can_afford := not maxed and points >= price
 
-			var row_bg := Panel.new()
-			row_bg.position = Vector2(14.0, row_y - 4.0)
-			row_bg.size = Vector2(628.0, 86.0)
-			row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			var row_style := StyleBoxFlat.new()
-			row_style.bg_color = Color(0.048, 0.030, 0.044, 0.92) if can_afford else Color(0.032, 0.022, 0.032, 0.85)
-			row_style.border_color = Color("5e3442") if can_afford else Color("2c1e26")
-			row_style.set_border_width_all(1)
-			row_style.set_corner_radius_all(3)
-			row_bg.add_theme_stylebox_override("panel", row_style)
-			card_content.add_child(row_bg)
+		var row_bg := Panel.new()
+		row_bg.position = Vector2(14.0, row_y - 4.0)
+		row_bg.size = Vector2(628.0, 92.0)
+		row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var row_style := StyleBoxFlat.new()
+		row_style.bg_color = Color(0.048, 0.030, 0.044, 0.92) if can_afford else Color(0.032, 0.022, 0.032, 0.85)
+		row_style.border_color = Color("5e3442") if can_afford else Color("2c1e26")
+		row_style.set_border_width_all(1)
+		row_style.set_corner_radius_all(3)
+		row_bg.add_theme_stylebox_override("panel", row_style)
+		card_content.add_child(row_bg)
 
-			var icon_frame := ColorRect.new()
-			icon_frame.position = Vector2(20.0, row_y + 13.0)
-			icon_frame.size = Vector2(52.0, 52.0)
-			icon_frame.color = Color("191019")
-			icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			card_content.add_child(icon_frame)
+		var icon_frame := ColorRect.new()
+		icon_frame.position = Vector2(20.0, row_y + 15.0)
+		icon_frame.size = Vector2(54.0, 54.0)
+		icon_frame.color = Color("191019")
+		icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		card_content.add_child(icon_frame)
 
-			var upgrade_icon := TextureRect.new()
-			upgrade_icon.name = "%sIcon" % upgrade_id
-			if upgrade_id == "weapon":
-				upgrade_icon.texture = load(str(cdef["emblem_path"])) as Texture2D
-			else:
-				var icon_texture := AtlasTexture.new()
-				icon_texture.atlas = UPGRADE_ICON_ATLAS
-				icon_texture.region = UPGRADE_ICON_REGIONS[upgrade_id]
-				upgrade_icon.texture = icon_texture
-			upgrade_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
-			upgrade_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			upgrade_icon.stretch_mode = TextureRect.STRETCH_SCALE
-			upgrade_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			upgrade_icon.position = Vector2(22.0, row_y + 15.0)
-			card_content.add_child(upgrade_icon)
-			upgrade_icon.size = Vector2(48.0, 48.0)
+		var upgrade_icon := TextureRect.new()
+		upgrade_icon.name = "%sIcon" % upgrade_id
+		if upgrade_id == "weapon":
+			upgrade_icon.texture = load(str(cdef["emblem_path"])) as Texture2D
+		else:
+			var icon_texture := AtlasTexture.new()
+			icon_texture.atlas = UPGRADE_ICON_ATLAS
+			icon_texture.region = UPGRADE_ICON_REGIONS[upgrade_id]
+			upgrade_icon.texture = icon_texture
+		upgrade_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT)
+		upgrade_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		upgrade_icon.stretch_mode = TextureRect.STRETCH_SCALE
+		upgrade_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		upgrade_icon.position = Vector2(22.0, row_y + 17.0)
+		card_content.add_child(upgrade_icon)
+		upgrade_icon.size = Vector2(50.0, 50.0)
 
-			_add_label(
-				card_content,
-				"%s  /  %02d OF %02d" % [str(row["name"]), level, maximum_level],
-				Vector2(82, row_y),
-				Vector2(376, 22),
-				13,
-				Color("f0f0e4") if can_afford else Color("cdc7c4")
-			)
-			_add_label(card_content, row["detail"], Vector2(82, row_y + 22), Vector2(376, 20), 11, Color("d4c0b8"))
-			_add_label(card_content, str(definition["description"]), Vector2(82, row_y + 42), Vector2(376, 18), 10, Color("9e8e94"))
+		_add_label(
+			card_content,
+			"%s  /  %02d OF %02d" % [str(row["name"]), level, maximum_level],
+			Vector2(84, row_y + 2),
+			Vector2(376, 22),
+			13,
+			Color("f0f0e4") if can_afford else Color("cdc7c4")
+		)
+		_add_label(card_content, row["detail"], Vector2(84, row_y + 24), Vector2(376, 20), 11, Color("d4c0b8"))
+		_add_label(card_content, str(definition["description"]), Vector2(84, row_y + 44), Vector2(376, 18), 10, Color("9e8e94"))
 
-			var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(82.0, row_y + 66.0), Vector2(368.0, 5.0), Color("1d121a"))
-			var bar_ratio := clampf(float(level) / float(maxi(1, maximum_level)), 0.0, 1.0)
-			_add_color_rect(
-				card_content,
-				"%sProgressFill" % upgrade_id,
-				bar_bg.position,
-				Vector2(bar_bg.size.x * bar_ratio, bar_bg.size.y),
-				Color("f0c46c") if maxed else Color("ff4c64")
-			)
+		var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(84.0, row_y + 70.0), Vector2(368.0, 5.0), Color("1d121a"))
+		var bar_ratio := clampf(float(level) / float(maxi(1, maximum_level)), 0.0, 1.0)
+		_add_color_rect(
+			card_content,
+			"%sProgressFill" % upgrade_id,
+			bar_bg.position,
+			Vector2(bar_bg.size.x * bar_ratio, bar_bg.size.y),
+			Color("f0c46c") if maxed else Color("ff4c64")
+		)
 
-			var purchase := _add_button(
-				card_content,
-				"MAXED" if maxed else "%d  /  BUY" % price,
-				Vector2(470, row_y + 14),
-				Vector2(164, 48),
-				Color("31544b"),
-				_buy_upgrade.bind(upgrade_id),
-				can_afford
-			)
-			purchase.disabled = maxed or points < price
-			if maxed:
-				purchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
-				purchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
-			elif can_afford:
-				purchase.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.75, 1.0, 0.88, 1.0)))
-				purchase.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.84, 1.0, 0.92, 1.0)))
-				purchase.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.65, 0.90, 0.80, 1.0)))
-			row_y += row_step
+		var purchase := _add_button(
+			card_content,
+			"MAXED" if maxed else "%d  /  BUY" % price,
+			Vector2(470, row_y + 18),
+			Vector2(164, 48),
+			Color("31544b"),
+			_buy_upgrade.bind(upgrade_id),
+			can_afford
+		)
+		purchase.disabled = maxed or points < price
+		if maxed:
+			purchase.add_theme_color_override("font_disabled_color", Color("f0c46c"))
+			purchase.add_theme_stylebox_override("disabled", _button_style(Color("241c12"), Color("8f7036"), 2))
+		elif can_afford:
+			purchase.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.75, 1.0, 0.88, 1.0)))
+			purchase.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.84, 1.0, 0.92, 1.0)))
+			purchase.add_theme_stylebox_override("pressed", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.65, 0.90, 0.80, 1.0)))
+		row_y += row_step
+
+	# Dedicated separate-window launchers on the left sanctum panel
+	var nav_y := 386.0 if between_runs else 372.0
+	var skills_win_btn := _add_button(
+		workshop_content,
+		"SKILLS & LOADOUT",
+		Vector2(32.0, nav_y),
+		Vector2(191.0, 48.0),
+		Color.WHITE,
+		_show_skills_window.bind("workshop"),
+		false
+	)
+	skills_win_btn.name = "OpenSkillsWindowButton"
+	skills_win_btn.add_theme_font_size_override("font_size", 12)
+	skills_win_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.66, 0.88, 1.0, 1.0)))
+	skills_win_btn.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.78, 0.94, 1.0, 1.0)))
+
+	var gacha_win_btn := _add_button(
+		workshop_content,
+		"SOUL GACHA (%d)" % souls,
+		Vector2(235.0, nav_y),
+		Vector2(191.0, 48.0),
+		Color.WHITE,
+		_show_gacha_window.bind("workshop"),
+		false
+	)
+	gacha_win_btn.name = "OpenGachaWindowButton"
+	gacha_win_btn.add_theme_font_size_override("font_size", 12)
+	gacha_win_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(1.0, 0.84, 0.44, 1.0)))
+	gacha_win_btn.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(1.0, 0.92, 0.62, 1.0)))
 
 	if between_runs:
 		var echoes := int(snapshot["echo_count"])
 		var echo_label := "HISTORY  /  %d ECHO RECORD" % echoes if echoes == 1 else "HISTORY  /  %d ECHO RECORDS" % echoes
 		_add_label(card_content, echo_label, Vector2(20, 554), Vector2(580, 22), 11, Color("b18c9a"))
-		var next_run_btn := _add_button(workshop_content, "START THE NEXT RUN", Vector2(32, 450), Vector2(394, 56), Color.WHITE, _start_run, true)
+		var next_run_btn := _add_button(workshop_content, "START THE NEXT RUN", Vector2(32, 452), Vector2(394, 54), Color.WHITE, _start_run, true)
 		next_run_btn.add_theme_font_size_override("font_size", 15)
-		_add_button(workshop_content, "RETURN TO MAIN MENU", Vector2(32, 520), Vector2(394, 50), Color.WHITE, show_title_screen, false)
+		_add_button(workshop_content, "RETURN TO MAIN MENU", Vector2(32, 518), Vector2(394, 48), Color.WHITE, show_title_screen, false)
 	else:
-		var footer_text := (
-			"1x SUMMON = 1 SOUL  ·  10x SUMMON = 9 SOULS (10%% OFF, GUARANTEED RARE+)  ·  40%% MOB SOUL DROP"
-			if _workshop_tab == "gacha"
-			else (
-				"EQUIP UP TO 3 UNLOCKED SKILLS  ·  DUPLICATES IN GACHA GRANT SKILL SHARDS FOR UPGRADES"
-				if _workshop_tab == "skills"
-				else "UPGRADE COSTS ESCALATE WITH EVERY RANK  ·  DIE, FORGE, AND RETURN STRONGER"
-			)
-		)
-		_add_label(card_content, footer_text, Vector2(18, 554), Vector2(624, 22), 10, Color("a89a9e"))
-		var back_btn := _add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(32, 480), Vector2(394, 54), Color.WHITE, show_title_screen, false)
+		_add_label(card_content, "UPGRADE COSTS ESCALATE WITH EVERY RANK  ·  DIE, FORGE, AND RETURN STRONGER", Vector2(18, 554), Vector2(624, 22), 10, Color("a89a9e"))
+		var back_btn := _add_button(workshop_content, "BACK TO THE FACILITY LOG", Vector2(32, 444), Vector2(394, 54), Color.WHITE, show_title_screen, false)
 		back_btn.add_theme_font_size_override("font_size", 14)
 
 
-func _build_skills_loadout_tab(card_content: Control) -> void:
+# ==============================================================================
+# DEDICATED FULL-SIZE SKILLS & LOADOUT WINDOW (Separate from Forge & Gacha)
+# ==============================================================================
+func _show_skills_window(return_target: String = "") -> void:
+	if not return_target.is_empty():
+		_subwindow_return = return_target
+	_clear_screen()
+	_tutorial_button.visible = false
+	_profile_button.visible = false
+	_create_screen_layer(WORKSHOP_BACKGROUND_PATH, 0.42)
+
+	var win := _make_panel(_screen_root, Vector2(44, 24), Vector2(1192, 672))
+	win.name = "SkillsWindow"
+	var content := _panel_content(win)
+
 	var cdef := _run_manager.get_class_definition()
+	var class_skills := ClassSkillCatalog.get_skills_for_class(_run_manager.player_class)
 	var equipped := _run_manager.get_equipped_skills()
+	var snapshot: Dictionary = _run_manager.get_progress_snapshot()
+	var souls := int(snapshot["souls"])
+
+	# Ensure a valid selected skill for the inspector
+	var unlocked_count := 0
+	var valid_sel := false
+	for sd in class_skills:
+		var sid_c := str(sd["id"])
+		if _run_manager.get_skill_level(sid_c) >= 1:
+			unlocked_count += 1
+		if sid_c == _selected_skill_id:
+			valid_sel = true
+	if not valid_sel and not class_skills.is_empty():
+		_selected_skill_id = equipped[0] if not equipped[0].is_empty() else str(class_skills[0]["id"])
+
+	# Header bar
+	var emblem := TextureRect.new()
+	emblem.position = Vector2(18.0, 10.0)
+	emblem.size = Vector2(46.0, 46.0)
+	emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	emblem.texture = load(str(cdef["emblem_path"])) as Texture2D
+	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	content.add_child(emblem)
+
+	_add_label(content, "%s  SKILL GRIMOIRE & LOADOUT" % str(cdef["name"]), Vector2(74, 8), Vector2(520, 30), 22, Color("f6efe4"))
 	_add_label(
-		card_content,
-		"ACTIVE LOADOUT  (CLICK SLOT TO TARGET · KEYS 1 / 2 / 3)",
-		Vector2(18, 78),
-		Vector2(620, 18),
-		10,
-		Color("ffd28d")
+		content,
+		"WEAPON: %s   ·   %d / 12 UNLOCKED   ·   EQUIP UP TO 3 SKILLS" % [str(cdef["weapon_name"]), unlocked_count],
+		Vector2(74, 38),
+		Vector2(560, 20),
+		11,
+		Color("9cc6e6")
 	)
+
+	var open_gacha_btn := _add_button(content, "SOUL GACHA (%d) ›" % souls, Vector2(822, 12), Vector2(194, 42), Color.WHITE, _show_gacha_window.bind(_subwindow_return), false)
+	open_gacha_btn.name = "SkillsToGachaButton"
+	open_gacha_btn.add_theme_font_size_override("font_size", 12)
+	open_gacha_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(1.0, 0.84, 0.44, 1.0)))
+	open_gacha_btn.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(1.0, 0.92, 0.62, 1.0)))
+
+	var back_btn := _add_button(content, "BACK", Vector2(1028, 12), Vector2(118, 42), Color.WHITE, _return_from_subwindow, false)
+	back_btn.name = "SkillsBackButton"
+	back_btn.add_theme_font_size_override("font_size", 12)
+
+	_add_color_rect(content, "SkillsHeaderRule", Vector2(16, 66), Vector2(1130, 1), Color("462e3c"))
+
+	# ---- LEFT COLUMN: Active 3-Slot Loadout + Detailed Skill Inspector ----
+	_add_label(content, "ACTIVE LOADOUT  (SELECT SLOT TO EQUIP · KEYS 1 / 2 / 3)", Vector2(18, 76), Vector2(364, 18), 10, Color("ffd28d"))
 	for slot_i in range(ClassSkillCatalog.EQUIP_SLOT_COUNT):
-		var sx := 18.0 + float(slot_i) * 208.0
-		var sy := 100.0
+		var sy := 98.0 + float(slot_i) * 70.0
 		var sid := equipped[slot_i]
 		var is_selected := slot_i == _selected_equip_slot
 		var slot_panel := Panel.new()
-		slot_panel.position = Vector2(sx, sy)
-		slot_panel.size = Vector2(198.0, 62.0)
+		slot_panel.position = Vector2(18.0, sy)
+		slot_panel.size = Vector2(358.0, 62.0)
 		var st := StyleBoxFlat.new()
-		st.bg_color = Color(0.08, 0.055, 0.09, 0.96) if is_selected else Color(0.036, 0.032, 0.052, 0.92)
-		st.border_color = Color("ffd048") if is_selected else (Color("6ca8d8") if not sid.is_empty() else Color("342a3e"))
+		st.bg_color = Color(0.088, 0.058, 0.102, 0.96) if is_selected else Color(0.038, 0.032, 0.054, 0.92)
+		st.border_color = Color("ffd048") if is_selected else (Color("68a8de") if not sid.is_empty() else Color("362c42"))
 		st.set_border_width_all(2 if is_selected else 1)
-		st.set_corner_radius_all(3)
+		st.set_corner_radius_all(4)
 		slot_panel.add_theme_stylebox_override("panel", st)
-		card_content.add_child(slot_panel)
+		content.add_child(slot_panel)
 
 		var select_btn := Button.new()
 		select_btn.position = Vector2.ZERO
-		select_btn.size = Vector2(166.0, 62.0)
+		select_btn.size = Vector2(318.0, 62.0)
 		select_btn.flat = true
 		select_btn.focus_mode = Control.FOCUS_NONE
 		select_btn.pressed.connect(_select_equip_slot.bind(slot_i))
 		slot_panel.add_child(select_btn)
 
+		var ico_bg := ColorRect.new()
+		ico_bg.position = Vector2(8.0, 7.0)
+		ico_bg.size = Vector2(48.0, 48.0)
+		ico_bg.color = Color("16101d")
+		ico_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot_panel.add_child(ico_bg)
+
 		var icon_rect := TextureRect.new()
-		icon_rect.position = Vector2(8.0, 9.0)
+		icon_rect.position = Vector2(10.0, 9.0)
 		icon_rect.size = Vector2(44.0, 44.0)
 		icon_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -734,32 +808,110 @@ func _build_skills_loadout_tab(card_content: Control) -> void:
 		slot_panel.add_child(icon_rect)
 
 		if sid.is_empty():
-			_add_label(slot_panel, "SLOT [%d]" % (slot_i + 1), Vector2(58, 12), Vector2(114, 18), 11, Color("9ca6b8"))
-			_add_label(slot_panel, "EMPTY", Vector2(58, 32), Vector2(114, 18), 10, Color("6e7482"))
+			_add_label(slot_panel, "SLOT [%d]  ·  EMPTY" % (slot_i + 1), Vector2(64, 12), Vector2(246, 20), 12, Color("a6b0c4"))
+			_add_label(slot_panel, "TARGET SLOT — CLICK A SKILL TO EQUIP" if is_selected else "CLICK TO TARGET THIS SLOT", Vector2(64, 34), Vector2(246, 18), 10, Color("ffd048") if is_selected else Color("72788a"))
 		else:
 			var sdef := ClassSkillCatalog.get_skill_def(sid)
 			var lv := _run_manager.get_skill_level(sid)
-			_add_label(slot_panel, "[%d] %s" % [slot_i + 1, str(sdef["name"])], Vector2(58, 10), Vector2(110, 20), 10, Color("f6efe4"))
-			_add_label(slot_panel, "LV.%d  ·  %.1fs CD" % [lv, float(sdef["cooldown"])], Vector2(58, 32), Vector2(110, 18), 9, Color("86d6ff"))
-			var clr_btn := _add_button(slot_panel, "×", Vector2(170, 16), Vector2(22, 28), Color("4a1c28"), _unequip_slot.bind(slot_i), false)
-			clr_btn.add_theme_font_size_override("font_size", 12)
+			_add_label(slot_panel, "[%d]  %s" % [slot_i + 1, str(sdef["name"])], Vector2(64, 10), Vector2(246, 20), 12, Color("f6efe4"))
+			_add_label(slot_panel, "LV.%d / 5   ·   %.1fs COOLDOWN" % [lv, float(sdef["cooldown"])], Vector2(64, 34), Vector2(246, 18), 10, Color("86d6ff"))
+			var clr_btn := _add_button(slot_panel, "×", Vector2(322, 16), Vector2(28, 30), Color("4a1c28"), _unequip_slot.bind(slot_i), false)
+			clr_btn.add_theme_font_size_override("font_size", 14)
 
-	var scroll := ScrollContainer.new()
-	scroll.position = Vector2(14.0, 170.0)
-	scroll.size = Vector2(630.0, 374.0)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	card_content.add_child(scroll)
+	# Selected Skill Detailed Inspector Panel
+	var insp := Panel.new()
+	insp.name = "SkillInspectorPanel"
+	insp.position = Vector2(18.0, 316.0)
+	insp.size = Vector2(358.0, 304.0)
+	var insp_st := StyleBoxFlat.new()
+	insp_st.bg_color = Color(0.042, 0.030, 0.058, 0.95)
+	insp_st.border_color = Color("5a3b52")
+	insp_st.set_border_width_all(2)
+	insp_st.set_corner_radius_all(4)
+	insp.add_theme_stylebox_override("panel", insp_st)
+	content.add_child(insp)
 
-	var grid := GridContainer.new()
-	grid.columns = 2
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	scroll.add_child(grid)
+	var sel_def := ClassSkillCatalog.get_skill_def(_selected_skill_id)
+	if not sel_def.is_empty():
+		var sel_rar := str(sel_def.get("rarity", "common"))
+		var sel_col: Color = ClassSkillCatalog.RARITY_COLORS.get(sel_rar, Color("9ab0c8"))
+		var sel_lv := _run_manager.get_skill_level(_selected_skill_id)
+		var sel_unlocked := sel_lv >= 1
+		var sel_maxed := _run_manager.is_skill_maxed(_selected_skill_id)
+		var sel_shards := _run_manager.get_skill_shards(_selected_skill_id)
+		var sel_cost := _run_manager.get_skill_shard_upgrade_cost(_selected_skill_id)
+		var sel_can_upg := _run_manager.can_upgrade_skill(_selected_skill_id)
+		var sel_eq_slot := _run_manager.get_equipped_slot_of(_selected_skill_id)
 
+		_add_label(insp, "SELECTED SKILL", Vector2(14, 10), Vector2(180, 16), 10, Color("b49ab0"))
+		_add_label(insp, str(ClassSkillCatalog.RARITY_LABELS.get(sel_rar, "COMMON")), Vector2(198, 10), Vector2(146, 18), 11, sel_col, HORIZONTAL_ALIGNMENT_RIGHT)
+
+		var frame_ico := Panel.new()
+		frame_ico.position = Vector2(14.0, 34.0)
+		frame_ico.size = Vector2(78.0, 78.0)
+		var fic_st := StyleBoxFlat.new()
+		fic_st.bg_color = Color("160f1e")
+		fic_st.border_color = sel_col
+		fic_st.set_border_width_all(2)
+		fic_st.set_corner_radius_all(4)
+		frame_ico.add_theme_stylebox_override("panel", fic_st)
+		insp.add_child(frame_ico)
+
+		var big_ico := TextureRect.new()
+		big_ico.position = Vector2(5.0, 5.0)
+		big_ico.size = Vector2(68.0, 68.0)
+		big_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		big_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		big_ico.texture = load(ClassSkillCatalog.get_skill_icon_path(_selected_skill_id)) as Texture2D
+		big_ico.modulate = Color.WHITE if sel_unlocked else Color(0.45, 0.42, 0.52, 0.85)
+		frame_ico.add_child(big_ico)
+
+		_add_label(insp, str(sel_def["name"]), Vector2(104, 34), Vector2(240, 26), 16, Color("f8f2ea"))
+		var rank_str := ("RANK  LV.%d / 5" % sel_lv) if sel_unlocked else "LOCKED — SUMMON IN GACHA"
+		_add_label(insp, rank_str, Vector2(104, 62), Vector2(240, 20), 11, Color("86d6ff") if sel_unlocked else Color("e88496"))
+		_add_label(insp, "COOLDOWN: %.1fs  ·  DMG x%.2f" % [float(sel_def["cooldown"]), float(sel_def.get("damage_mult", 1.5))], Vector2(104, 84), Vector2(240, 20), 10, Color("d8c6b8"))
+
+		var desc_lbl := _add_label(insp, str(sel_def["description"]), Vector2(14, 122), Vector2(330, 56), 12, Color("d8ced8"))
+		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+		var shard_tex_i := load(ClassSkillCatalog.SHARD_ICON_PATH) as Texture2D
+		if shard_tex_i != null:
+			var si := TextureRect.new()
+			si.position = Vector2(14.0, 182.0)
+			si.size = Vector2(22.0, 22.0)
+			si.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			si.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			si.texture = shard_tex_i
+			insp.add_child(si)
+		var shard_info := (
+			"MAX RANK ACHIEVED!"
+			if sel_maxed
+			else ("SHARDS: %d / %d  (+12%% DMG & -5%% CD PER RANK)" % [sel_shards, sel_cost] if sel_unlocked else "SHARDS OWNED: %d" % sel_shards)
+		)
+		_add_label(insp, shard_info, Vector2(42, 184), Vector2(302, 20), 10, Color("ffd28d") if sel_maxed else Color("8ce8ff"))
+
+		var eq_text := ("EQUIPPED IN SLOT [%d]" % (sel_eq_slot + 1)) if sel_eq_slot >= 0 else ("EQUIP TO SLOT [%d]" % (_selected_equip_slot + 1))
+		var eq_btn := _add_button(insp, eq_text, Vector2(14, 212), Vector2(330, 38), Color("284862"), _equip_skill_to_selected.bind(_selected_skill_id), sel_unlocked and sel_eq_slot < 0)
+		eq_btn.add_theme_font_size_override("font_size", 12)
+		eq_btn.disabled = not sel_unlocked
+
+		var upg_text := "MAX RANK" if sel_maxed else ("UPGRADE RANK  (%d SHARDS)" % sel_cost if sel_unlocked else "PULL IN SOUL GACHA TO UNLOCK")
+		var upg_btn := _add_button(insp, upg_text, Vector2(14, 256), Vector2(330, 38), Color("31544b"), _upgrade_skill_shards.bind(_selected_skill_id), sel_can_upg)
+		upg_btn.add_theme_font_size_override("font_size", 12)
+		upg_btn.disabled = not sel_can_upg
+
+	# ---- RIGHT COLUMN: Spacious 3x4 Grid of all 12 Class Skills ----
+	_add_label(content, "ALL 12 %s SKILLS  (CLICK TO INSPECT · EQUIP OR UPGRADE)" % str(cdef["name"]), Vector2(394, 76), Vector2(750, 18), 10, Color("e3b57f"))
 	var shard_tex := load(ClassSkillCatalog.SHARD_ICON_PATH) as Texture2D
-	var class_skills := ClassSkillCatalog.get_skills_for_class(_run_manager.player_class)
-	for sdef in class_skills:
+	var grid_x0 := 394.0
+	var grid_y0 := 98.0
+	var card_w := 244.0
+	var card_h := 124.0
+	var gap_x := 10.0
+	var gap_y := 10.0
+
+	for idx in range(class_skills.size()):
+		var sdef: Dictionary = class_skills[idx]
 		var sid := str(sdef["id"])
 		var rar := str(sdef.get("rarity", "common"))
 		var rar_col: Color = ClassSkillCatalog.RARITY_COLORS.get(rar, Color("9ab0c8"))
@@ -768,221 +920,355 @@ func _build_skills_loadout_tab(card_content: Control) -> void:
 		var maxed := _run_manager.is_skill_maxed(sid)
 		var shards := _run_manager.get_skill_shards(sid)
 		var shard_cost := _run_manager.get_skill_shard_upgrade_cost(sid)
-		var can_upg := _run_manager.can_upgrade_skill(sid)
 		var eq_slot := _run_manager.get_equipped_slot_of(sid)
+		var is_sel := sid == _selected_skill_id
+
+		var col := idx % 3
+		var row := int(idx / 3)
+		var cx := grid_x0 + float(col) * (card_w + gap_x)
+		var cy := grid_y0 + float(row) * (card_h + gap_y)
 
 		var item := Panel.new()
-		item.custom_minimum_size = Vector2(302.0, 108.0)
+		item.position = Vector2(cx, cy)
+		item.size = Vector2(card_w, card_h)
 		var ist := StyleBoxFlat.new()
-		ist.bg_color = Color(0.045, 0.036, 0.064, 0.94) if unlocked else Color(0.024, 0.022, 0.032, 0.86)
-		ist.border_color = rar_col if unlocked else Color("2b2434")
-		ist.set_border_width_all(2 if eq_slot >= 0 else 1)
-		ist.set_corner_radius_all(3)
+		ist.bg_color = Color(0.075, 0.052, 0.104, 0.96) if is_sel else (Color(0.044, 0.036, 0.064, 0.94) if unlocked else Color(0.024, 0.022, 0.032, 0.88))
+		ist.border_color = Color("ffd048") if is_sel else (rar_col if unlocked else Color("2b2434"))
+		ist.set_border_width_all(2 if (is_sel or eq_slot >= 0) else 1)
+		ist.set_corner_radius_all(4)
 		item.add_theme_stylebox_override("panel", ist)
-		grid.add_child(item)
+		content.add_child(item)
+
+		var pick_btn := Button.new()
+		pick_btn.position = Vector2.ZERO
+		pick_btn.size = Vector2(card_w, 86.0)
+		pick_btn.flat = true
+		pick_btn.focus_mode = Control.FOCUS_NONE
+		pick_btn.pressed.connect(_select_skill_for_inspector.bind(sid))
+		item.add_child(pick_btn)
 
 		var icon := TextureRect.new()
-		icon.position = Vector2(8.0, 10.0)
-		icon.size = Vector2(46.0, 46.0)
+		icon.position = Vector2(10.0, 10.0)
+		icon.size = Vector2(54.0, 54.0)
 		icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 		icon.texture = load(ClassSkillCatalog.get_skill_icon_path(sid)) as Texture2D
-		icon.modulate = Color.WHITE if unlocked else Color(0.38, 0.36, 0.44, 0.8)
+		icon.modulate = Color.WHITE if unlocked else Color(0.36, 0.34, 0.44, 0.78)
 		icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		item.add_child(icon)
 
-		_add_label(item, str(sdef["name"]), Vector2(60, 6), Vector2(172, 18), 11, Color("f6efe4") if unlocked else Color("8a8294"))
-		_add_label(item, str(ClassSkillCatalog.RARITY_LABELS.get(rar, "COMMON")), Vector2(228, 6), Vector2(68, 16), 9, rar_col, HORIZONTAL_ALIGNMENT_RIGHT)
-		var status_str := ("LV.%d / 5  ·  %.1fs" % [lv, float(sdef["cooldown"])]) if unlocked else "LOCKED — PULL IN GACHA"
-		_add_label(item, status_str, Vector2(60, 24), Vector2(236, 16), 9, Color("86d6ff") if unlocked else Color("a87886"))
-		_add_label(item, str(sdef["description"]), Vector2(60, 40), Vector2(236, 28), 9, Color("bdb2be"))
+		_add_label(item, str(sdef["name"]), Vector2(72, 8), Vector2(164, 20), 11, Color("f6efe4") if unlocked else Color("8a8294"))
+		_add_label(item, str(ClassSkillCatalog.RARITY_LABELS.get(rar, "COMMON")), Vector2(72, 27), Vector2(100, 16), 9, rar_col)
+		var lv_txt := ("LV.%d/5" % lv) if unlocked else "LOCKED"
+		_add_label(item, lv_txt, Vector2(168, 27), Vector2(68, 16), 9, Color("86d6ff") if unlocked else Color("b47c8a"), HORIZONTAL_ALIGNMENT_RIGHT)
+		_add_label(item, "%.1fs CD" % float(sdef["cooldown"]), Vector2(72, 46), Vector2(160, 16), 10, Color("b8aebc"))
 
 		if shard_tex != null:
 			var s_ico := TextureRect.new()
-			s_ico.position = Vector2(8.0, 74.0)
+			s_ico.position = Vector2(10.0, 92.0)
 			s_ico.size = Vector2(18.0, 18.0)
 			s_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			s_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 			s_ico.texture = shard_tex
 			s_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			item.add_child(s_ico)
-		var shard_txt := "MAX" if maxed else ("%d / %d" % [shards, shard_cost] if unlocked else "%d SHARDS" % shards)
-		_add_label(item, shard_txt, Vector2(28, 74), Vector2(66, 20), 9, Color("ffd28d") if maxed else Color("8ce8ff"))
+		var sh_txt := "MAX" if maxed else ("%d/%d" % [shards, shard_cost] if unlocked else "%d" % shards)
+		_add_label(item, sh_txt, Vector2(30, 92), Vector2(54, 18), 10, Color("ffd28d") if maxed else Color("8ce8ff"))
 
-		var eq_label := ("SLOT [%d]" % (eq_slot + 1)) if eq_slot >= 0 else "EQUIP"
-		var eq_btn := _add_button(item, eq_label, Vector2(98, 70), Vector2(88, 30), Color("284862"), _equip_skill_to_selected.bind(sid), unlocked and eq_slot < 0)
-		eq_btn.add_theme_font_size_override("font_size", 10)
-		eq_btn.disabled = not unlocked
+		var q_eq_lbl := ("SLOT [%d]" % (eq_slot + 1)) if eq_slot >= 0 else "EQUIP"
+		var q_eq := _add_button(item, q_eq_lbl, Vector2(86, 86), Vector2(74, 30), Color("284862"), _equip_skill_to_selected.bind(sid), unlocked and eq_slot < 0)
+		q_eq.add_theme_font_size_override("font_size", 10)
+		q_eq.disabled = not unlocked
 
-		var upg_label := "MAXED" if maxed else ("UPGRADE" if unlocked else "LOCKED")
-		var upg_btn := _add_button(item, upg_label, Vector2(192, 70), Vector2(102, 30), Color("31544b"), _upgrade_skill_shards.bind(sid), can_upg)
-		upg_btn.add_theme_font_size_override("font_size", 10)
-		upg_btn.disabled = not can_upg
+		var can_u := _run_manager.can_upgrade_skill(sid)
+		var q_upg_lbl := "MAX" if maxed else "UPG"
+		var q_upg := _add_button(item, q_upg_lbl, Vector2(166, 86), Vector2(68, 30), Color("31544b"), _upgrade_skill_shards.bind(sid), can_u)
+		q_upg.add_theme_font_size_override("font_size", 10)
+		q_upg.disabled = not can_u
 
 
-func _build_gacha_tab(card_content: Control, souls: int) -> void:
+# ==============================================================================
+# DEDICATED FULL-SIZE SOUL GACHA ALTAR WINDOW (Separate from Forge & Skills)
+# ==============================================================================
+func _show_gacha_window(return_target: String = "") -> void:
+	if not return_target.is_empty():
+		_subwindow_return = return_target
+	_clear_screen()
+	_tutorial_button.visible = false
+	_profile_button.visible = false
+	_create_screen_layer(MENU_BACKGROUND_PATH, 0.36)
+
+	var win := _make_panel(_screen_root, Vector2(44, 24), Vector2(1192, 672))
+	win.name = "GachaWindow"
+	var content := _panel_content(win)
+
 	var cdef := _run_manager.get_class_definition()
-	var banner := TextureRect.new()
-	banner.position = Vector2(18.0, 80.0)
-	banner.size = Vector2(620.0, 146.0)
-	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	banner.stretch_mode = TextureRect.STRETCH_SCALE
-	banner.texture = load(ClassSkillCatalog.GACHA_BANNER_PATH) as Texture2D
-	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_content.add_child(banner)
+	var snapshot: Dictionary = _run_manager.get_progress_snapshot()
+	var souls := int(snapshot["souls"])
 
+	# Header bar
 	var emblem := TextureRect.new()
-	emblem.position = Vector2(36.0, 96.0)
-	emblem.size = Vector2(76.0, 76.0)
+	emblem.position = Vector2(18.0, 10.0)
+	emblem.size = Vector2(46.0, 46.0)
 	emblem.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	emblem.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	emblem.texture = load(str(cdef["emblem_path"])) as Texture2D
 	emblem.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card_content.add_child(emblem)
+	content.add_child(emblem)
 
-	_add_label(card_content, "%s  SOUL SUMMON ALTAR" % str(cdef["name"]), Vector2(124, 92), Vector2(494, 28), 20, Color("ffe4a8"))
-	_add_label(card_content, "12 UNIQUE %s SKILLS  ·  DUPLICATES GRANT SKILL SHARDS FOR UPGRADES" % str(cdef["name"]), Vector2(124, 122), Vector2(494, 20), 10, Color("d4c4e8"))
-	_add_label(card_content, "RATES:  COMMON 52%%   ·   RARE 30%%   ·   EPIC 14%%   ·   LEGENDARY 4%%", Vector2(124, 144), Vector2(494, 20), 10, Color("9ad8ff"))
-	_add_label(card_content, "10x SUMMON IS 10%% OFF (9 SOULS) AND GUARANTEES AT LEAST ONE RARE+ SKILL!", Vector2(124, 166), Vector2(494, 20), 10, Color("ffd048"))
+	_add_label(content, "%s  SOUL SUMMON ALTAR" % str(cdef["name"]), Vector2(74, 8), Vector2(540, 30), 22, Color("ffe4a8"))
+	_add_label(content, "SUMMON 12 UNIQUE CLASS SKILLS  ·  DUPLICATES AWARD SKILL SHARDS", Vector2(74, 38), Vector2(560, 20), 11, Color("c8badc"))
 
-	if _play_gacha_anim:
-		_play_gacha_anim = false
-		var portal_tex := load(ClassSkillCatalog.GACHA_SUMMON_VFX_PATH) as Texture2D
-		if portal_tex != null:
-			var sf := SpriteFrames.new()
-			if sf.has_animation("default"):
-				sf.remove_animation("default")
-			sf.add_animation("summon")
-			sf.set_animation_speed("summon", 18.0)
-			sf.set_animation_loop("summon", false)
-			for i in range(12):
-				var at := AtlasTexture.new()
-				at.atlas = portal_tex
-				at.region = Rect2(float(i) * 256.0, 0.0, 256.0, 256.0)
-				sf.add_frame("summon", at)
-			var anim_fx := AnimatedSprite2D.new()
-			anim_fx.sprite_frames = sf
-			anim_fx.position = Vector2(328.0, 154.0)
-			anim_fx.scale = Vector2.ONE * 0.85
-			anim_fx.z_index = 20
-			card_content.add_child(anim_fx)
-			anim_fx.animation_finished.connect(anim_fx.queue_free)
-			anim_fx.play("summon")
+	# Glowing Souls Pill
+	var soul_pill := Panel.new()
+	soul_pill.position = Vector2(656.0, 12.0)
+	soul_pill.size = Vector2(154.0, 42.0)
+	var sp_st := StyleBoxFlat.new()
+	sp_st.bg_color = Color(0.055, 0.088, 0.135, 0.95)
+	sp_st.border_color = Color("76d4ff")
+	sp_st.set_border_width_all(2)
+	sp_st.set_corner_radius_all(4)
+	soul_pill.add_theme_stylebox_override("panel", sp_st)
+	content.add_child(soul_pill)
+	_add_label(soul_pill, "SOULS:  %d" % souls, Vector2(8, 8), Vector2(138, 26), 15, Color("a6e8ff"), HORIZONTAL_ALIGNMENT_CENTER)
 
+	var open_skills_btn := _add_button(content, "SKILLS & LOADOUT ›", Vector2(822, 12), Vector2(194, 42), Color.WHITE, _show_skills_window.bind(_subwindow_return), false)
+	open_skills_btn.name = "GachaToSkillsButton"
+	open_skills_btn.add_theme_font_size_override("font_size", 12)
+	open_skills_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(0.66, 0.88, 1.0, 1.0)))
+	open_skills_btn.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(0.78, 0.94, 1.0, 1.0)))
+
+	var back_btn := _add_button(content, "BACK", Vector2(1028, 12), Vector2(118, 42), Color.WHITE, _return_from_subwindow, false)
+	back_btn.name = "GachaBackButton"
+	back_btn.add_theme_font_size_override("font_size", 12)
+
+	_add_color_rect(content, "GachaHeaderRule", Vector2(16, 66), Vector2(1130, 1), Color("4a3246"))
+
+	# ---- UPPER SUMMON SHOWCASE BANNER ----
+	var showcase := Panel.new()
+	showcase.position = Vector2(18.0, 78.0)
+	showcase.size = Vector2(1128.0, 232.0)
+	var sc_st := StyleBoxFlat.new()
+	sc_st.bg_color = Color(0.036, 0.022, 0.052, 0.95)
+	sc_st.border_color = Color("865c36")
+	sc_st.set_border_width_all(2)
+	sc_st.set_corner_radius_all(4)
+	showcase.add_theme_stylebox_override("panel", sc_st)
+	content.add_child(showcase)
+
+	var banner := TextureRect.new()
+	banner.position = Vector2(2.0, 2.0)
+	banner.size = Vector2(1124.0, 228.0)
+	banner.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	banner.stretch_mode = TextureRect.STRETCH_SCALE
+	banner.texture = load(ClassSkillCatalog.GACHA_BANNER_PATH) as Texture2D
+	banner.modulate = Color(1.0, 1.0, 1.0, 0.62)
+	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase.add_child(banner)
+
+	var scrim := ColorRect.new()
+	scrim.position = Vector2(2.0, 2.0)
+	scrim.size = Vector2(1124.0, 228.0)
+	scrim.color = Color(0.02, 0.012, 0.032, 0.56)
+	scrim.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	showcase.add_child(scrim)
+
+	# Featured Legendary + Epic Skills Preview on left
+	_add_label(showcase, "FEATURED %s SUMMONS" % str(cdef["name"]), Vector2(24, 16), Vector2(620, 24), 16, Color("ffd87a"))
+	var featured_skills: Array[Dictionary] = []
+	for sd in ClassSkillCatalog.get_skills_for_class(_run_manager.player_class):
+		if str(sd.get("rarity", "")) in ["legendary", "epic"]:
+			featured_skills.append(sd)
+	featured_skills.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return str(a.get("rarity", "")) == "legendary" and str(b.get("rarity", "")) != "legendary"
+	)
+	for fi in range(mini(4, featured_skills.size())):
+		var fdef: Dictionary = featured_skills[fi]
+		var fsid := str(fdef["id"])
+		var frar := str(fdef.get("rarity", "epic"))
+		var fcol: Color = ClassSkillCatalog.RARITY_COLORS.get(frar, Color("c864ff"))
+		var fx := 24.0 + float(fi) * 156.0
+		var fbox := Panel.new()
+		fbox.position = Vector2(fx, 48.0)
+		fbox.size = Vector2(146.0, 102.0)
+		var fst := StyleBoxFlat.new()
+		fst.bg_color = Color(0.05, 0.032, 0.074, 0.90)
+		fst.border_color = fcol
+		fst.set_border_width_all(2)
+		fst.set_corner_radius_all(4)
+		fbox.add_theme_stylebox_override("panel", fst)
+		showcase.add_child(fbox)
+
+		var fico := TextureRect.new()
+		fico.position = Vector2(45.0, 10.0)
+		fico.size = Vector2(56.0, 56.0)
+		fico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		fico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		fico.texture = load(ClassSkillCatalog.get_skill_icon_path(fsid)) as Texture2D
+		fbox.add_child(fico)
+
+		_add_label(fbox, str(fdef["name"]), Vector2(6, 68), Vector2(134, 16), 9, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
+		_add_label(fbox, str(ClassSkillCatalog.RARITY_LABELS.get(frar, "")), Vector2(6, 84), Vector2(134, 14), 8, fcol, HORIZONTAL_ALIGNMENT_CENTER)
+
+	_add_label(showcase, "RATES:   COMMON 52%%   ·   RARE 30%%   ·   EPIC 14%%   ·   LEGENDARY 4%%", Vector2(24, 164), Vector2(640, 20), 11, Color("9ad8ff"))
+	_add_label(showcase, "10x SUMMON SAVES 10%% (9 SOULS) AND GUARANTEES AT LEAST ONE RARE+ SKILL!", Vector2(24, 188), Vector2(640, 22), 12, Color("ffd048"))
+
+	# Right side: Big Summon 1x & Summon 10x Buttons
 	var can_1 := _run_manager.can_afford_gacha(1)
 	var btn_1 := _add_button(
-		card_content,
-		"SUMMON 1x   (1 SOUL)",
-		Vector2(38, 234),
-		Vector2(268, 48),
+		showcase,
+		"SUMMON 1x   —   1 SOUL",
+		Vector2(692, 34),
+		Vector2(408, 62),
 		Color("2a4d66"),
 		_do_gacha_pull.bind(1),
 		can_1
 	)
 	btn_1.name = "GachaPull1Button"
-	btn_1.add_theme_font_size_override("font_size", 13)
+	btn_1.add_theme_font_size_override("font_size", 16)
 	btn_1.disabled = not can_1
 
 	var can_10 := _run_manager.can_afford_gacha(10)
 	var btn_10 := _add_button(
-		card_content,
-		"SUMMON 10x   (9 SOULS · -10%%)",
-		Vector2(332, 234),
-		Vector2(286, 48),
+		showcase,
+		"SUMMON 10x   —   9 SOULS  (-10%%)",
+		Vector2(692, 110),
+		Vector2(408, 66),
 		Color("5a3818"),
 		_do_gacha_pull.bind(10),
 		can_10
 	)
 	btn_10.name = "GachaPull10Button"
-	btn_10.add_theme_font_size_override("font_size", 13)
+	btn_10.add_theme_font_size_override("font_size", 16)
 	btn_10.disabled = not can_10
 	if can_10:
 		btn_10.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(1.0, 0.86, 0.45, 1.0)))
+		btn_10.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(1.0, 0.94, 0.62, 1.0)))
+
+	_add_label(showcase, "First kill guarantees 1 Soul  ·  40% mob drop  ·  Mini-bosses drop 2 Souls", Vector2(692, 188), Vector2(408, 22), 10, Color("c4b8cc"), HORIZONTAL_ALIGNMENT_CENTER)
+
+	# ---- LOWER RESULTS CHAMBER ----
+	var chamber := Panel.new()
+	chamber.position = Vector2(18.0, 322.0)
+	chamber.size = Vector2(1128.0, 298.0)
+	var ch_st := StyleBoxFlat.new()
+	ch_st.bg_color = Color(0.032, 0.022, 0.044, 0.94)
+	ch_st.border_color = Color("462e42")
+	ch_st.set_border_width_all(1)
+	ch_st.set_corner_radius_all(4)
+	chamber.add_theme_stylebox_override("panel", ch_st)
+	content.add_child(chamber)
 
 	if _last_gacha_results.is_empty():
-		var empty_box := _make_panel(card_content, Vector2(18, 294), Vector2(620, 246))
-		var ec := _panel_content(empty_box)
-		_add_label(ec, "OFFER SOULS TO AWAKEN NEW SKILLS", Vector2(20, 74), Vector2(560, 32), 18, Color("f0e2c8"), HORIZONTAL_ALIGNMENT_CENTER)
-		_add_label(ec, "First kill on your very first run guarantees 1 Soul.\nEnemies have a 40% chance to drop Souls; mini-bosses drop 2 Souls.", Vector2(20, 114), Vector2(560, 48), 12, Color("b4a6c2"), HORIZONTAL_ALIGNMENT_CENTER)
+		_add_label(chamber, "OFFER SOULS TO AWAKEN CLASS SKILLS", Vector2(40, 102), Vector2(1048, 36), 22, Color("f4e6ce"), HORIZONTAL_ALIGNMENT_CENTER)
+		_add_label(chamber, "Press SUMMON 1x or SUMMON 10x above to invoke the full-screen Soul Ritual.\nDuplicates automatically convert into Skill Shards to upgrade your skills in the Skills & Loadout window.", Vector2(120, 148), Vector2(888, 56), 13, Color("b8aac8"), HORIZONTAL_ALIGNMENT_CENTER)
 		return
 
-	var res_grid := GridContainer.new()
-	res_grid.columns = 5 if _last_gacha_results.size() > 1 else 1
-	res_grid.position = Vector2(18.0, 294.0) if _last_gacha_results.size() > 1 else Vector2(256.0, 304.0)
-	res_grid.size = Vector2(620.0, 250.0)
-	res_grid.add_theme_constant_override("h_separation", 8)
-	res_grid.add_theme_constant_override("v_separation", 8)
-	card_content.add_child(res_grid)
+	_add_label(chamber, "RECENT SUMMON RESULTS", Vector2(20, 10), Vector2(400, 20), 11, Color("ffd28d"))
+	var is_multi := _last_gacha_results.size() > 1
+	var card_w_g := 210.0 if is_multi else 210.0
+	var card_h_g := 124.0 if is_multi else 244.0
+	var start_x_g := 20.0 if is_multi else (1128.0 - card_w_g) * 0.5
+	var start_y_g := 36.0 if is_multi else 36.0
 
-	for r in _last_gacha_results:
+	for ri in range(mini(10, _last_gacha_results.size())):
+		var r: Dictionary = _last_gacha_results[ri]
 		var sid := str(r["skill_id"])
 		var rar := str(r["rarity"])
 		var is_new := bool(r["is_new"])
 		var shards_gained := int(r["shards_gained"])
 		var rar_col: Color = ClassSkillCatalog.RARITY_COLORS.get(rar, Color("9ab0c8"))
 
-		var card_w := 116.0 if _last_gacha_results.size() > 1 else 156.0
-		var card_h := 118.0 if _last_gacha_results.size() > 1 else 198.0
+		var col := ri % 5
+		var row := int(ri / 5)
 		var rcard := Control.new()
-		rcard.custom_minimum_size = Vector2(card_w, card_h)
-		res_grid.add_child(rcard)
+		rcard.position = Vector2(start_x_g + float(col) * (card_w_g + 10.0), start_y_g + float(row) * (card_h_g + 10.0)) if is_multi else Vector2(start_x_g, start_y_g)
+		rcard.size = Vector2(card_w_g, card_h_g)
+		chamber.add_child(rcard)
 
 		var frame_rect := TextureRect.new()
 		frame_rect.position = Vector2.ZERO
-		frame_rect.size = Vector2(card_w, card_h)
+		frame_rect.size = Vector2(card_w_g, card_h_g)
 		frame_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		frame_rect.stretch_mode = TextureRect.STRETCH_SCALE
 		frame_rect.texture = load(str(ClassSkillCatalog.RARITY_FRAME_PATHS.get(rar, ClassSkillCatalog.RARITY_FRAME_PATHS["common"]))) as Texture2D
 		frame_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		rcard.add_child(frame_rect)
 
-		var ico_s := 48.0 if _last_gacha_results.size() > 1 else 78.0
-		var ico := TextureRect.new()
-		ico.position = Vector2((card_w - ico_s) * 0.5, 14.0 if _last_gacha_results.size() > 1 else 26.0)
-		ico.size = Vector2(ico_s, ico_s)
-		ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-		ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-		ico.texture = load(ClassSkillCatalog.get_skill_icon_path(sid)) as Texture2D
-		ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		rcard.add_child(ico)
+		if is_multi:
+			var ico := TextureRect.new()
+			ico.position = Vector2(14.0, 26.0)
+			ico.size = Vector2(68.0, 68.0)
+			ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ico.texture = load(ClassSkillCatalog.get_skill_icon_path(sid)) as Texture2D
+			rcard.add_child(ico)
+			_add_label(rcard, str(r["name"]), Vector2(88, 22), Vector2(114, 34), 11, Color("f6efe4"))
+			_add_label(rcard, str(ClassSkillCatalog.RARITY_LABELS.get(rar, "")), Vector2(88, 56), Vector2(114, 18), 9, rar_col)
+			var b_txt := "NEW UNLOCK!" if is_new else "+%d SHARD%s" % [shards_gained, "" if shards_gained == 1 else "S"]
+			_add_label(rcard, b_txt, Vector2(88, 78), Vector2(114, 20), 10, Color("88ffaa") if is_new else Color("78e4ff"))
+		else:
+			var ico_b := TextureRect.new()
+			ico_b.position = Vector2((card_w_g - 108.0) * 0.5, 28.0)
+			ico_b.size = Vector2(108.0, 108.0)
+			ico_b.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+			ico_b.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+			ico_b.texture = load(ClassSkillCatalog.get_skill_icon_path(sid)) as Texture2D
+			rcard.add_child(ico_b)
+			_add_label(rcard, str(r["name"]), Vector2(10, 146), Vector2(card_w_g - 20.0, 24), 14, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
+			_add_label(rcard, str(ClassSkillCatalog.RARITY_LABELS.get(rar, "")), Vector2(10, 172), Vector2(card_w_g - 20.0, 18), 11, rar_col, HORIZONTAL_ALIGNMENT_CENTER)
+			var b_txt_1 := "NEW UNLOCK!" if is_new else "+%d SHARD%s" % [shards_gained, "" if shards_gained == 1 else "S"]
+			_add_label(rcard, b_txt_1, Vector2(10, 198), Vector2(card_w_g - 20.0, 22), 12, Color("88ffaa") if is_new else Color("78e4ff"), HORIZONTAL_ALIGNMENT_CENTER)
 
-		_add_label(rcard, str(r["name"]), Vector2(6, card_h - 48.0), Vector2(card_w - 12.0, 16.0), 9 if _last_gacha_results.size() > 1 else 12, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
-		_add_label(rcard, str(ClassSkillCatalog.RARITY_LABELS.get(rar, "")), Vector2(6, card_h - 32.0), Vector2(card_w - 12.0, 14.0), 8 if _last_gacha_results.size() > 1 else 10, rar_col, HORIZONTAL_ALIGNMENT_CENTER)
-		var badge_txt := "NEW UNLOCK!" if is_new else "+%d SHARD%s" % [shards_gained, "" if shards_gained == 1 else "S"]
-		var badge_col := Color("88ffaa") if is_new else Color("78e4ff")
-		_add_label(rcard, badge_txt, Vector2(6, card_h - 18.0), Vector2(card_w - 12.0, 15.0), 8 if _last_gacha_results.size() > 1 else 11, badge_col, HORIZONTAL_ALIGNMENT_CENTER)
+
+func _return_from_subwindow() -> void:
+	if _subwindow_return == "menu":
+		show_title_screen()
+	else:
+		_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
 
 
 func _set_workshop_tab(tab_name: String) -> void:
-	if tab_name in ["stats", "skills", "gacha"]:
-		_workshop_tab = tab_name
+	if tab_name == "skills":
+		_show_skills_window("workshop")
+	elif tab_name == "gacha":
+		_show_gacha_window("workshop")
 	else:
 		_workshop_tab = "stats"
-	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+		_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+
+
+func _select_skill_for_inspector(skill_id: String) -> void:
+	_selected_skill_id = skill_id
+	_audio_manager.play_sfx("ui")
+	_show_skills_window(_subwindow_return)
 
 
 func _select_equip_slot(slot_index: int) -> void:
 	_selected_equip_slot = clampi(slot_index, 0, ClassSkillCatalog.EQUIP_SLOT_COUNT - 1)
-	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+	_audio_manager.play_sfx("ui")
+	_show_skills_window(_subwindow_return)
 
 
 func _equip_skill_to_selected(skill_id: String) -> void:
+	_selected_skill_id = skill_id
 	if _run_manager.equip_skill(skill_id, _selected_equip_slot):
 		_audio_manager.play_sfx("ui")
 		_selected_equip_slot = (_selected_equip_slot + 1) % ClassSkillCatalog.EQUIP_SLOT_COUNT
-	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+	_show_skills_window(_subwindow_return)
 
 
 func _unequip_slot(slot_index: int) -> void:
 	if _run_manager.unequip_skill_slot(slot_index):
 		_audio_manager.play_sfx("ui")
-	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+	_show_skills_window(_subwindow_return)
 
 
 func _upgrade_skill_shards(skill_id: String) -> void:
+	_selected_skill_id = skill_id
 	if _run_manager.upgrade_skill_with_shards(skill_id):
 		_audio_manager.play_sfx("upgrade_purchase")
-	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+	_show_skills_window(_subwindow_return)
 
 
 func _do_gacha_pull(draw_count: int) -> void:
@@ -991,7 +1277,7 @@ func _do_gacha_pull(draw_count: int) -> void:
 		return
 	_last_gacha_results = results
 	_play_gacha_anim = false
-	_show_workshop(_is_between_runs, _last_reward, _last_echo_recorded)
+	_show_gacha_window(_subwindow_return)
 	_show_gacha_reveal_overlay(results)
 
 

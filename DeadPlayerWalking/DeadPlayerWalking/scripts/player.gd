@@ -15,6 +15,37 @@ const WEAPON_CONFIGS := [
 ]
 const PLAYER_SWORD_PATH := "res://ASSETS/WEAPON ASSETS/Asset 10 — Dungeon Edge sword.png"
 const PLAYER_CROSSBOW_PATH := "res://ASSETS/WEAPON ASSETS/Asset 13 — Warden Crossbow.png"
+const PLAYER_STAFF_PATH := "res://ASSETS/WEAPON ASSETS/Asset 17 — Arcane Staff.png"
+const PLAYER_TANK_SWORD_PATH := "res://ASSETS/WEAPON ASSETS/Asset 18 — Vanguard Broadsword.png"
+const PLAYER_TANK_SHIELD_PATH := "res://ASSETS/WEAPON ASSETS/Asset 19 — Bastion Shield.png"
+const CLASS_CUSTOM_SHEETS := {
+	"mage": {
+		"idle": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Idle Sheet.png", "frames": 6, "fps": 8.0, "loop": true},
+		"walk": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Walk Sheet.png", "frames": 8, "fps": 12.0, "loop": true},
+		"ranged_attack": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Basic Attack Sheet.png", "frames": 8, "fps": 22.0, "loop": false},
+		"melee_attack": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Basic Attack Sheet.png", "frames": 8, "fps": 22.0, "loop": false},
+		"skill_cast": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Skill Cast Sheet.png", "frames": 10, "fps": 22.0, "loop": false},
+		"hurt": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Hurt Sheet.png", "frames": 4, "fps": 16.0, "loop": false},
+		"death": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Death Sheet.png", "frames": 6, "fps": 11.0, "loop": false},
+		"dodge": {"path": "res://ASSETS/PLAYER ASSETS/Mage/Mage — Dodge Sheet.png", "frames": 6, "fps": 22.0, "loop": false},
+	},
+	"tank": {
+		"idle": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Idle Sheet.png", "frames": 6, "fps": 7.0, "loop": true},
+		"walk": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Walk Sheet.png", "frames": 8, "fps": 11.0, "loop": true},
+		"melee_attack": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Basic Attack Sheet.png", "frames": 8, "fps": 20.0, "loop": false},
+		"ranged_attack": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Basic Attack Sheet.png", "frames": 8, "fps": 20.0, "loop": false},
+		"skill_cast": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Skill Cast Sheet.png", "frames": 10, "fps": 20.0, "loop": false},
+		"shield_bash": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Shield Bash Sheet.png", "frames": 10, "fps": 22.0, "loop": false},
+		"hurt": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Hurt Sheet.png", "frames": 4, "fps": 16.0, "loop": false},
+		"death": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Death Sheet.png", "frames": 6, "fps": 11.0, "loop": false},
+		"dodge": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Dodge Sheet.png", "frames": 6, "fps": 20.0, "loop": false},
+	},
+}
+const CUSTOM_RIG_SCALE := Vector2(0.58, 0.58)
+const CUSTOM_RIG_POSITION := Vector2(0.0, -34.0)
+const TANK_SHIELD_BASH_SKILLS := [
+	"tk_shield_bash", "tk_iron_bulwark", "tk_bull_charge", "tk_fortify_roar", "tk_aegis_nova",
+]
 const SWORD_SLASH_PATH := "res://ASSETS/WEAPON ASSETS/Asset 11 — Sword slash effect.png"
 const MELEE_IMPACT_PATH := "res://ASSETS/WEAPON ASSETS/Asset 12 — Melee impact effect.png"
 const DAMAGE_FLASH_ART := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Asset 37 — Player damage flash.png")
@@ -228,6 +259,8 @@ var _shield_time: float = 0.0
 var _warcry_buff_time: float = 0.0
 var _active_class_skill_timer: float = 0.0
 static var _class_vfx_cache: Dictionary = {}
+static var _class_body_frames_cache: Dictionary = {}
+static var _default_body_frames: SpriteFrames
 static var _additive_vfx_material: CanvasItemMaterial
 var _audio_manager: GameAudioManager
 var touch_controls: Node
@@ -302,7 +335,8 @@ var _pickup_tween: Tween
 
 func _ready() -> void:
 	_audio_manager = get_node("/root/AudioManager") as GameAudioManager
-	_animated_sprite.sprite_frames = _build_sprite_frames()
+	_default_body_frames = _build_sprite_frames()
+	_animated_sprite.sprite_frames = _default_body_frames
 	_animated_sprite.animation_finished.connect(_on_sprite_animation_finished)
 	_directional_sprite.sprite_frames = _build_directional_sprite_frames()
 	_directional_sprite.animation_finished.connect(_on_sprite_animation_finished)
@@ -373,6 +407,7 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_animated_sprite.play("idle")
 	_directional_sprite.play("idle_down")
 	player_class = ClassSkillCatalog.normalize_class(str(stats.get("player_class", "swordsman")))
+	_apply_class_rig_visuals()
 	var cdef := ClassSkillCatalog.get_class_def(player_class)
 	max_health = maxi(1, int(stats.get("max_health", int(cdef["base_health"]))))
 	health = max_health
@@ -538,7 +573,13 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 	var c2: Color = sdef.get("secondary", Color("ffe0a8"))
 	var aim := _active_skill_aim_direction
 
-	_play_action_animation(&"ranged_attack" if is_ranged_class() else &"melee_attack")
+	if player_class == "mage":
+		_play_action_animation(&"skill_cast")
+	elif player_class == "tank":
+		var tank_anim: StringName = &"shield_bash" if TANK_SHIELD_BASH_SKILLS.has(sid) else &"skill_cast"
+		_play_action_animation(tank_anim)
+	else:
+		_play_action_animation(&"ranged_attack" if is_ranged_class() else &"melee_attack")
 	_spawn_pickup_floating_text(str(sdef.get("name", "")), c2)
 
 	match shape:
@@ -1194,10 +1235,16 @@ func _cancel_skill_animation() -> void:
 	if is_instance_valid(_skill_vfx_sprite):
 		_skill_vfx_sprite.stop()
 		_skill_vfx_sprite.visible = false
-	if is_instance_valid(_animated_sprite):
-		_animated_sprite.visible = false
-	if is_instance_valid(_directional_sprite):
-		_directional_sprite.visible = true
+	if _uses_custom_class_rig():
+		if is_instance_valid(_animated_sprite):
+			_animated_sprite.visible = true
+		if is_instance_valid(_directional_sprite):
+			_directional_sprite.visible = false
+	else:
+		if is_instance_valid(_animated_sprite):
+			_animated_sprite.visible = false
+		if is_instance_valid(_directional_sprite):
+			_directional_sprite.visible = true
 
 
 func _stop_skill_motion_tween() -> void:
@@ -1254,6 +1301,10 @@ func _current_weapon() -> WeaponConfig:
 
 func _update_equipped_sprites() -> void:
 	if _sword_sprite == null or _crossbow_sprite == null:
+		return
+	if _uses_custom_class_rig():
+		_sword_sprite.visible = false
+		_crossbow_sprite.visible = false
 		return
 	var is_sword_equipped := _active_weapon_index == 0
 	var uses_baked_melee_pose := _action_animation == &"melee_attack"
@@ -1789,11 +1840,11 @@ func _setup_weapon_art() -> void:
 
 
 func _show_slash_effect() -> void:
-	var slash_offset := 56.0 if player_class == "swordsman" else 44.0
+	var slash_offset := 56.0 if player_class == "swordsman" else 48.0
 	_slash_effect.position = _facing * slash_offset
 	_slash_effect.rotation = _facing.angle()
-	_slash_effect.modulate = Color.WHITE
-	_slash_effect.scale = Vector2.ONE * (0.036 if player_class == "swordsman" else 0.030)
+	_slash_effect.modulate = Color("ffd86e") if player_class == "tank" else Color.WHITE
+	_slash_effect.scale = Vector2.ONE * (0.036 if player_class == "swordsman" else 0.032)
 	_slash_effect.visible = true
 	_slash_time = 0.18
 
@@ -2119,6 +2170,16 @@ func _update_facing_pose(_delta: float) -> void:
 		if _skill_sprite != null:
 			_skill_sprite.visible = true
 		return
+	if _uses_custom_class_rig():
+		_directional_sprite.visible = false
+		_animated_sprite.visible = true
+		_animated_sprite.rotation = 0.0
+		_animated_sprite.scale = CUSTOM_RIG_SCALE
+		_animated_sprite.flip_h = _last_horizontal_flip
+		var walking_c := velocity.length_squared() > 0.01 and _action_animation == &""
+		var bob_c := absf(sin(_weapon_pose_time * 11.0)) * 1.4 if walking_c else 0.0
+		_animated_sprite.position = CUSTOM_RIG_POSITION + Vector2(0.0, -bob_c + _pickup_y_offset)
+		return
 	var uses_directional_animation := (
 		_action_animation == &"" or PLAYER_DIRECTIONAL_ANIMATIONS.has(_action_animation)
 	)
@@ -2320,15 +2381,90 @@ func _build_sprite_frames() -> SpriteFrames:
 	return sprite_frames
 
 
+func _uses_custom_class_rig() -> bool:
+	return CLASS_CUSTOM_SHEETS.has(player_class)
+
+
+static func _get_custom_class_frames(class_id: String) -> SpriteFrames:
+	if _class_body_frames_cache.has(class_id):
+		return _class_body_frames_cache[class_id] as SpriteFrames
+	if not CLASS_CUSTOM_SHEETS.has(class_id):
+		return null
+	var sf := SpriteFrames.new()
+	if sf.has_animation("default"):
+		sf.remove_animation("default")
+	var anims: Dictionary = CLASS_CUSTOM_SHEETS[class_id] as Dictionary
+	for anim_key in anims:
+		var cfg: Dictionary = anims[anim_key] as Dictionary
+		var tex := load(str(cfg["path"])) as Texture2D
+		if tex == null:
+			push_error("Could not load class animation sheet: %s" % str(cfg["path"]))
+			continue
+		var anim_name := StringName(anim_key)
+		var count := int(cfg["frames"])
+		var fw := float(tex.get_width()) / float(maxi(1, count))
+		var fh := float(tex.get_height())
+		sf.add_animation(anim_name)
+		sf.set_animation_speed(anim_name, float(cfg["fps"]))
+		sf.set_animation_loop(anim_name, bool(cfg["loop"]))
+		for i in range(count):
+			var at := AtlasTexture.new()
+			at.atlas = tex
+			at.region = Rect2(float(i) * fw, 0.0, fw, fh)
+			sf.add_frame(anim_name, at)
+	_class_body_frames_cache[class_id] = sf
+	return sf
+
+
+func _apply_class_rig_visuals() -> void:
+	if _animated_sprite == null:
+		return
+	if _uses_custom_class_rig():
+		var custom_frames := _get_custom_class_frames(player_class)
+		if custom_frames != null:
+			_animated_sprite.sprite_frames = custom_frames
+		_animated_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+		_animated_sprite.position = CUSTOM_RIG_POSITION
+		_animated_sprite.scale = CUSTOM_RIG_SCALE
+		_animated_sprite.flip_h = _last_horizontal_flip
+		_animated_sprite.visible = true
+		if _directional_sprite != null:
+			_directional_sprite.visible = false
+		_animated_sprite.play("idle")
+	else:
+		if _default_body_frames != null:
+			_animated_sprite.sprite_frames = _default_body_frames
+		_animated_sprite.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_animated_sprite.position = Vector2(0.0, -35.0)
+		_animated_sprite.scale = Vector2(0.165, 0.165)
+		_animated_sprite.visible = false
+		if _directional_sprite != null:
+			_directional_sprite.visible = true
+			_directional_sprite.play("idle_down")
+	_update_equipped_sprites()
+
+
 func _play_action_animation(animation: StringName) -> bool:
 	if _animated_sprite.sprite_frames == null or not _animated_sprite.sprite_frames.has_animation(animation):
 		push_error("Player animation is not available: %s" % animation)
 		return false
 	_action_animation = animation
+	_update_facing_direction()
+	if _uses_custom_class_rig():
+		_directional_sprite.visible = false
+		_animated_sprite.visible = true
+		_animated_sprite.rotation = 0.0
+		_animated_sprite.position = CUSTOM_RIG_POSITION + Vector2(0.0, _pickup_y_offset)
+		_animated_sprite.scale = CUSTOM_RIG_SCALE
+		_animated_sprite.flip_h = _last_horizontal_flip
+		_animated_sprite.speed_scale = 1.0
+		_animated_sprite.frame = 0
+		_animated_sprite.play(animation)
+		_update_equipped_sprites()
+		return true
 	_animated_sprite.rotation = 0.0
 	_animated_sprite.position = Vector2(0.0, -35.0)
 	_animated_sprite.scale = Vector2(0.165, 0.165)
-	_update_facing_direction()
 	var use_directional_animation := PLAYER_DIRECTIONAL_ANIMATIONS.has(animation)
 	_directional_sprite.scale = Vector2(1.15, 1.15)
 	_directional_sprite.visible = use_directional_animation
@@ -2353,6 +2489,15 @@ func _update_sprite_animation() -> void:
 		if next_animation == &"walk"
 		else 1.0
 	)
+	if _uses_custom_class_rig():
+		_directional_sprite.visible = false
+		_animated_sprite.visible = true
+		_animated_sprite.scale = CUSTOM_RIG_SCALE
+		_animated_sprite.flip_h = _last_horizontal_flip
+		_animated_sprite.speed_scale = animation_speed
+		if _animated_sprite.animation != next_animation or not _animated_sprite.is_playing():
+			_animated_sprite.play(next_animation)
+		return
 	_directional_sprite.visible = true
 	_animated_sprite.visible = false
 	_directional_sprite.scale = Vector2(1.15, 1.15)

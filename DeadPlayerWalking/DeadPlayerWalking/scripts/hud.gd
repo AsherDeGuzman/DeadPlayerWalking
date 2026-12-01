@@ -719,6 +719,18 @@ func hide_floor_transition() -> void:
 	await _floor_transition.hide_floor_cutscene()
 
 
+func _get_class_weapon_texture(class_id: String) -> Texture2D:
+	match ClassSkillCatalog.normalize_class(class_id):
+		"mage":
+			return load("res://ASSETS/WEAPON ASSETS/Asset 17 — Arcane Staff.png") as Texture2D
+		"tank":
+			return load("res://ASSETS/WEAPON ASSETS/Asset 19 — Bastion Shield.png") as Texture2D
+		"marksman":
+			return load("res://ASSETS/WEAPON ASSETS/Asset 13 — Warden Crossbow.png") as Texture2D
+		_:
+			return load("res://ASSETS/WEAPON ASSETS/Asset 10 — Dungeon Edge sword.png") as Texture2D
+
+
 func set_class_loadout(player_class: String, equipped: Array[String], skill_levels: Dictionary) -> void:
 	_player_class = ClassSkillCatalog.normalize_class(player_class)
 	_equipped_skills = ["", "", ""]
@@ -734,9 +746,9 @@ func set_class_loadout(player_class: String, equipped: Array[String], skill_leve
 		_weapon_swap_hint.text = str(cdef["name"])
 		_weapon_swap_hint.add_theme_color_override("font_color", (cdef["accent"] as Color))
 	if _weapon_icon != null:
-		var emblem := load(str(cdef["emblem_path"])) as Texture2D
-		if emblem != null:
-			_weapon_icon.texture = emblem
+		var wtex := _get_class_weapon_texture(_player_class)
+		if wtex != null:
+			_weapon_icon.texture = wtex
 	if _touch_controls != null:
 		_touch_controls.set_weapon(_active_weapon_id)
 	for i in range(3):
@@ -759,9 +771,9 @@ func set_weapon(display_name: String, weapon_id: StringName) -> void:
 	if _weapon_swap_hint != null:
 		_weapon_swap_hint.text = str(cdef["name"])
 	if _weapon_icon != null:
-		var emblem := load(str(cdef["emblem_path"])) as Texture2D
-		if emblem != null:
-			_weapon_icon.texture = emblem
+		var wtex := _get_class_weapon_texture(_player_class)
+		if wtex != null:
+			_weapon_icon.texture = wtex
 	if _touch_controls != null:
 		_touch_controls.set_weapon(weapon_id)
 	_update_skill_bar_theme()
@@ -855,15 +867,15 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 	_health_label.add_theme_font_size_override("font_size", maxi(11, roundi(14.0 * s)))
 
 	_weapon_pill.position = Vector2(20.0, 62.0) * s
-	_weapon_pill.size = Vector2(246.0, 34.0) * s
-	_weapon_icon.position = Vector2(12.0, 6.0) * s
-	_weapon_icon.size = Vector2(22.0, 22.0) * s
-	_weapon_label.position = Vector2(40.0, 5.0) * s
-	_weapon_label.size = Vector2(164.0, 24.0) * s
-	_weapon_label.add_theme_font_size_override("font_size", maxi(10, roundi(12.0 * s)))
-	_weapon_swap_hint.position = Vector2(206.0, 6.0) * s
-	_weapon_swap_hint.size = Vector2(28.0, 22.0) * s
-	_weapon_swap_hint.add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * s)))
+	_weapon_pill.size = Vector2(292.0, 34.0) * s
+	_weapon_icon.position = Vector2(10.0, 5.0) * s
+	_weapon_icon.size = Vector2(24.0, 24.0) * s
+	_weapon_label.position = Vector2(38.0, 5.0) * s
+	_weapon_label.size = Vector2(174.0, 24.0) * s
+	_weapon_label.add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * s)))
+	_weapon_swap_hint.position = Vector2(214.0, 6.0) * s
+	_weapon_swap_hint.size = Vector2(68.0, 22.0) * s
+	_weapon_swap_hint.add_theme_font_size_override("font_size", maxi(8, roundi(10.0 * s)))
 
 	# Top-right floating floor/room pill, scrap counter pill, and pause medallion
 	_pause_button.position = Vector2(viewport_size.x - 58.0 * s, 13.0 * s)
