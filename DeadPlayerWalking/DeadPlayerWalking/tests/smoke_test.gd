@@ -830,10 +830,18 @@ func _run_tests() -> void:
 		"The Top HUD health bar should use its ten responsive segments."
 	)
 	_expect(
-		not touch_controls.get_action_centers().has("joystick")
-		and not touch_controls.has_method("get_movement_vector")
-		and not touch_controls.has_method("_get_joystick_knob_position"),
-		"The PC HUD should not create or process a virtual joystick."
+		touch_controls.get_action_centers().has("joystick")
+		and touch_controls.has_method("get_movement_vector")
+		and touch_controls.has_method("_get_joystick_knob_position"),
+		"The HUD should expose the themed virtual joystick and its movement vector."
+	)
+	var first_outline_indicator := hud.find_child("SkillOutlineIndicator1", true, false) as Control
+	var first_cooldown_label := hud.find_child("SkillSlot1", true, false).get_node_or_null("CooldownLabel") as Label if hud.find_child("SkillSlot1", true, false) != null else null
+	_expect(
+		first_outline_indicator != null
+		and first_cooldown_label != null
+		and not first_cooldown_label.visible,
+		"Skill slots should render their indicator on the outline and hide the cooldown timer when not on cooldown."
 	)
 	var skill_bar := hud.find_child("SkillBar", true, false) as Control
 	var first_skill_icon := hud.find_child("SkillIcon1", true, false) as TextureRect

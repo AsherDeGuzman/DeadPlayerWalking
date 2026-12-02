@@ -53,6 +53,8 @@ var points: int = 0
 var souls: int = 0
 var attempts: int = 0
 var player_class: String = "swordsman"
+var difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
+var cleared_difficulties: Array[String] = []
 var first_kill_soul_claimed: bool = false
 var upgrade_levels: Dictionary = {
 	"health": 0,
@@ -68,7 +70,14 @@ var run_active: bool = false
 var music_volume := 1.0
 var sfx_volume := 1.0
 var active_profile_name := ""
+var last_active_profile_name := ""
 var entry_tutorial_completed := false
+var forge_unlocked := false
+var forge_tutorial_completed := false
+var echo_revival_tutorial_completed := false
+var _last_run_unlocked_forge := false
+var _last_run_cleared_difficulty := false
+var _last_cleared_difficulty_id := ""
 var _run_reward := 0
 var _run_souls_earned := 0
 var _cleared_floors: Dictionary = {}
@@ -81,6 +90,59 @@ func _ready() -> void:
 
 func get_class_definition() -> Dictionary:
 	return ClassSkillCatalog.get_class_def(player_class)
+
+
+func get_difficulty() -> String:
+	return difficulty
+
+
+func get_difficulty_definition() -> Dictionary:
+	return DifficultyCatalog.get_difficulty_def(difficulty)
+
+
+func get_cleared_difficulties() -> Array[String]:
+	return cleared_difficulties.duplicate()
+
+
+func has_cleared_difficulty(diff_id: String = "") -> bool:
+	var target_id := difficulty if diff_id.is_empty() else DifficultyCatalog.normalize_difficulty(diff_id)
+	return target_id in cleared_difficulties
+
+
+func did_last_run_clear_difficulty() -> bool:
+	return _last_run_cleared_difficulty
+
+
+func get_last_cleared_difficulty_id() -> String:
+	return _last_cleared_difficulty_id
+
+
+func get_higher_difficulties() -> Array[String]:
+	return DifficultyCatalog.get_higher_difficulties(difficulty)
+
+
+func can_ascend_difficulty() -> bool:
+	return has_cleared_difficulty(difficulty) and not get_higher_difficulties().is_empty()
+
+
+func ascend_difficulty(next_difficulty: String) -> bool:
+	if run_active:
+		push_warning("Difficulty cannot be changed while a run is active.")
+		return false
+	if not has_cleared_difficulty(difficulty):
+		push_warning("You must clear %s difficulty before ascending." % difficulty.to_upper())
+		return false
+	if not DifficultyCatalog.can_ascend(difficulty, next_difficulty):
+		push_warning("Difficulty can only ascend to a strictly higher tier and cannot be reverted.")
+		return false
+	var target := DifficultyCatalog.normalize_difficulty(next_difficulty)
+	var previous := difficulty
+	difficulty = target
+	if _save_progress():
+		progression_changed.emit()
+		return true
+	difficulty = previous
+	return false
 
 
 func get_player_stats() -> Dictionary:
@@ -106,6 +168,9 @@ func get_progress_snapshot() -> Dictionary:
 	return {
 		"profile": active_profile_name,
 		"player_class": player_class,
+		"difficulty": difficulty,
+		"cleared_difficulties": cleared_difficulties.duplicate(),
+		"can_ascend_difficulty": can_ascend_difficulty(),
 		"points": points,
 		"souls": souls,
 		"attempts": attempts,
@@ -117,6 +182,9 @@ func get_progress_snapshot() -> Dictionary:
 		"first_kill_soul_claimed": first_kill_soul_claimed,
 		"echo_count": echo_records.size(),
 		"entry_tutorial_completed": entry_tutorial_completed,
+		"forge_unlocked": forge_unlocked,
+		"forge_tutorial_completed": forge_tutorial_completed,
+		"echo_revival_tutorial_completed": echo_revival_tutorial_completed,
 	}
 
 
@@ -138,14 +206,31 @@ func get_profile_summary(username: String) -> Dictionary:
 	var profile: Dictionary = _profiles[profile_key] as Dictionary
 	var echoes: Variant = profile.get("echoes", [])
 	var echo_count: int = (echoes as Array).size() if typeof(echoes) == TYPE_ARRAY else 0
+	var cleared_raw: Variant = profile.get("cleared_difficulties", [])
+	var cleared_list: Array[String] = []
+	if typeof(cleared_raw) == TYPE_ARRAY:
+		for item in (cleared_raw as Array):
+			var d := str(item).strip_edges().to_lower()
+			if DifficultyCatalog.is_valid_difficulty(d) and d not in cleared_list:
+				cleared_list.append(d)
 	return {
 		"username": str(profile.get("username", username)),
 		"player_class": ClassSkillCatalog.normalize_class(str(profile.get("player_class", "swordsman"))),
+		"difficulty": DifficultyCatalog.normalize_difficulty(str(profile.get("difficulty", DifficultyCatalog.DEFAULT_DIFFICULTY))),
+		"cleared_difficulties": cleared_list,
 		"attempts": int(profile.get("attempts", 0)),
 		"points": int(profile.get("points", 0)),
 		"souls": int(profile.get("souls", 0)),
 		"echo_count": echo_count,
 	}
+
+
+func is_forge_unlocked() -> bool:
+	return forge_unlocked
+
+
+func did_last_run_unlock_forge() -> bool:
+	return _last_run_unlocked_forge
 
 
 func mark_entry_tutorial_completed() -> bool:
@@ -168,6 +253,103 @@ func mark_entry_tutorial_completed() -> bool:
 	return false
 
 
+func mark_forge_tutorial_completed() -> bool:
+	if forge_tutorial_completed:
+		return true
+	if active_profile_name.is_empty():
+		return false
+	forge_tutorial_completed = true
+	if _save_progress():
+		return true
+	forge_tutorial_completed = false
+	return false
+
+
+func mark_echo_revival_tutorial_completed() -> bool:
+	if echo_revival_tutorial_completed:
+		return true
+	if active_profile_name.is_empty():
+		return false
+	echo_revival_tutorial_completed = true
+	if _save_progress():
+		return true
+	echo_revival_tutorial_completed = false
+	return false
+
+
+func get_unlocked_skill_count() -> int:
+	var count := 0
+	for sid in ClassSkillCatalog.get_skill_ids_for_class(player_class):
+		if get_skill_level(sid) >= 1:
+			count += 1
+	return count
+
+
+func get_affordable_stat_upgrade_count() -> int:
+	if not forge_unlocked:
+		return 0
+	var count := 0
+	for key in UPGRADE_COSTS:
+		if not is_upgrade_maxed(key) and points >= get_upgrade_cost(key):
+			count += 1
+	return count
+
+
+func has_affordable_stat_upgrade() -> bool:
+	return get_affordable_stat_upgrade_count() > 0
+
+
+func has_upgradable_skill() -> bool:
+	if not forge_unlocked:
+		return false
+	for sid in ClassSkillCatalog.get_skill_ids_for_class(player_class):
+		if can_upgrade_skill(sid):
+			return true
+	return false
+
+
+func has_empty_equip_slot_with_available_skill() -> bool:
+	if not forge_unlocked:
+		return false
+	if equipped_skills.find("") < 0:
+		return false
+	for sid in ClassSkillCatalog.get_skill_ids_for_class(player_class):
+		if is_skill_unlocked(sid) and equipped_skills.find(sid) < 0:
+			return true
+	return false
+
+
+func auto_equip_best_skills() -> int:
+	if not forge_unlocked:
+		return 0
+	var rarity_rank := {"common": 1, "rare": 2, "epic": 3, "legendary": 4}
+	var unlocked: Array[String] = []
+	for sid in ClassSkillCatalog.get_skill_ids_for_class(player_class):
+		if is_skill_unlocked(sid):
+			unlocked.append(sid)
+	if unlocked.is_empty():
+		return 0
+	unlocked.sort_custom(func(a: String, b: String) -> bool:
+		var ra := int(rarity_rank.get(str(ClassSkillCatalog.get_skill_def(a).get("rarity", "common")), 0))
+		var rb := int(rarity_rank.get(str(ClassSkillCatalog.get_skill_def(b).get("rarity", "common")), 0))
+		if ra != rb:
+			return ra > rb
+		var la := get_skill_level(a)
+		var lb := get_skill_level(b)
+		if la != lb:
+			return la > lb
+		return a < b
+	)
+	var next_slots: Array[String] = ["", "", ""]
+	var equipped_count := mini(ClassSkillCatalog.EQUIP_SLOT_COUNT, unlocked.size())
+	for i in range(equipped_count):
+		next_slots[i] = unlocked[i]
+	equipped_skills = next_slots
+	_save_progress()
+	progression_changed.emit()
+	return equipped_count
+
+
 func validate_profile_name(username: String) -> String:
 	var normalized_name := username.strip_edges()
 	if normalized_name.is_empty():
@@ -181,7 +363,11 @@ func validate_profile_name(username: String) -> String:
 	return ""
 
 
-func create_profile(username: String, chosen_class: String = "swordsman") -> bool:
+func create_profile(
+	username: String,
+	chosen_class: String = "swordsman",
+	chosen_difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
+) -> bool:
 	var validation_error := validate_profile_name(username)
 	if not validation_error.is_empty():
 		return false
@@ -191,9 +377,11 @@ func create_profile(username: String, chosen_class: String = "swordsman") -> boo
 
 	var normalized_name := username.strip_edges()
 	var normalized_class := ClassSkillCatalog.normalize_class(chosen_class)
+	var normalized_difficulty := DifficultyCatalog.normalize_difficulty(chosen_difficulty)
 	var profile_key := _profile_key(normalized_name)
-	_profiles[profile_key] = _empty_profile_data(normalized_name, normalized_class)
+	_profiles[profile_key] = _empty_profile_data(normalized_name, normalized_class, normalized_difficulty)
 	active_profile_name = normalized_name
+	last_active_profile_name = normalized_name
 	_apply_profile(_profiles[profile_key] as Dictionary)
 	if _save_progress():
 		return true
@@ -214,7 +402,9 @@ func select_profile(username: String) -> bool:
 	if not active_profile_name.is_empty() and not _save_progress():
 		return false
 	active_profile_name = str((_profiles[profile_key] as Dictionary).get("username", username))
+	last_active_profile_name = active_profile_name
 	_apply_profile(_profiles[profile_key] as Dictionary)
+	_write_store()
 	return true
 
 
@@ -298,6 +488,8 @@ func get_skill_shard_upgrade_cost(skill_id: String) -> int:
 
 
 func can_upgrade_skill(skill_id: String) -> bool:
+	if not forge_unlocked:
+		return false
 	var lv := get_skill_level(skill_id)
 	if lv < 1 or lv >= ClassSkillCatalog.SKILL_MAX_LEVEL:
 		return false
@@ -306,6 +498,8 @@ func can_upgrade_skill(skill_id: String) -> bool:
 
 
 func upgrade_skill_with_shards(skill_id: String) -> bool:
+	if not forge_unlocked:
+		return false
 	if not ClassSkillCatalog.SKILLS.has(skill_id):
 		return false
 	if not can_upgrade_skill(skill_id):
@@ -326,10 +520,12 @@ func get_gacha_cost(draw_count: int) -> int:
 
 
 func can_afford_gacha(draw_count: int) -> bool:
-	return souls >= get_gacha_cost(draw_count)
+	return forge_unlocked and souls >= get_gacha_cost(draw_count)
 
 
 func pull_gacha(draw_count: int = 1) -> Array[Dictionary]:
+	if not forge_unlocked:
+		return []
 	var count := ClassSkillCatalog.GACHA_MULTI_COUNT if draw_count >= ClassSkillCatalog.GACHA_MULTI_COUNT else 1
 	var cost := get_gacha_cost(count)
 	if souls < cost:
@@ -347,12 +543,14 @@ func pull_gacha(draw_count: int = 1) -> Array[Dictionary]:
 		var cur_level := get_skill_level(sid)
 		var is_new := cur_level == 0
 		var shards_gained := 0
+		var auto_equipped_slot := -1
 		if is_new:
 			skill_levels[sid] = 1
 			# Auto-equip into the first open loadout slot if available
 			for slot_i in range(ClassSkillCatalog.EQUIP_SLOT_COUNT):
 				if equipped_skills[slot_i].is_empty():
 					equipped_skills[slot_i] = sid
+					auto_equipped_slot = slot_i
 					break
 		else:
 			shards_gained = ClassSkillCatalog.get_duplicate_shards(rarity)
@@ -362,6 +560,7 @@ func pull_gacha(draw_count: int = 1) -> Array[Dictionary]:
 			"name": str(sdef.get("name", sid)),
 			"rarity": rarity,
 			"is_new": is_new,
+			"auto_equipped_slot": auto_equipped_slot,
 			"shards_gained": shards_gained,
 			"new_level": get_skill_level(sid),
 			"total_shards": get_skill_shards(sid),
@@ -380,6 +579,8 @@ func get_equipped_slot_of(skill_id: String) -> int:
 
 
 func equip_skill(skill_id: String, slot_index: int = -1) -> bool:
+	if not forge_unlocked:
+		return false
 	if not is_skill_unlocked(skill_id):
 		return false
 	var sdef := ClassSkillCatalog.get_skill_def(skill_id)
@@ -402,6 +603,8 @@ func equip_skill(skill_id: String, slot_index: int = -1) -> bool:
 
 
 func unequip_skill_slot(slot_index: int) -> bool:
+	if not forge_unlocked:
+		return false
 	if slot_index < 0 or slot_index >= ClassSkillCatalog.EQUIP_SLOT_COUNT:
 		return false
 	if equipped_skills[slot_index].is_empty():
@@ -433,6 +636,9 @@ func begin_run() -> int:
 		push_warning("A run is already active; the duplicate start request was ignored.")
 		return attempts
 	run_active = true
+	_last_run_unlocked_forge = false
+	_last_run_cleared_difficulty = false
+	_last_cleared_difficulty_id = ""
 	_run_reward = 0
 	_run_souls_earned = 0
 	_cleared_floors.clear()
@@ -444,7 +650,8 @@ func begin_run() -> int:
 func award_scrap(amount: int) -> int:
 	if not run_active or amount <= 0:
 		return 0
-	var safe_amount := maxi(0, amount)
+	var reward_mult := float(get_difficulty_definition().get("reward_mult", 1.0))
+	var safe_amount := maxi(1, roundi(float(amount) * reward_mult))
 	_run_reward += safe_amount
 	points += safe_amount
 	_save_progress()
@@ -481,7 +688,9 @@ func award_floor_clear(floor_number: int) -> int:
 		push_warning("Floor %d was cleared out of order." % floor_number)
 		return 0
 
-	var reward := FLOOR_CLEAR_REWARD + int(FLOOR_BOSS_BONUSES.get(floor_number, 0))
+	var base_reward := FLOOR_CLEAR_REWARD + int(FLOOR_BOSS_BONUSES.get(floor_number, 0))
+	var reward_mult := float(get_difficulty_definition().get("reward_mult", 1.0))
+	var reward := maxi(1, roundi(float(base_reward) * reward_mult))
 	_cleared_floors[floor_number] = true
 	_run_reward += reward
 	points += reward
@@ -496,9 +705,23 @@ func finish_run(completed: bool, run_record: Dictionary) -> void:
 		return
 
 	run_active = false
-	if not completed:
+	_last_run_unlocked_forge = false
+	_last_run_cleared_difficulty = false
+	_last_cleared_difficulty_id = ""
+	if completed:
+		if difficulty not in cleared_difficulties:
+			cleared_difficulties.append(difficulty)
+			cleared_difficulties.sort_custom(func(a: String, b: String) -> bool:
+				return DifficultyCatalog.get_difficulty_rank(a) < DifficultyCatalog.get_difficulty_rank(b)
+			)
+		_last_run_cleared_difficulty = true
+		_last_cleared_difficulty_id = difficulty
+	else:
 		_run_reward += DEATH_REWARD
 		points += DEATH_REWARD
+		if not forge_unlocked:
+			forge_unlocked = true
+			_last_run_unlocked_forge = true
 	var reward := _run_reward
 	var recorded_echo := false
 
@@ -514,6 +737,8 @@ func finish_run(completed: bool, run_record: Dictionary) -> void:
 
 
 func purchase_upgrade(upgrade: String) -> bool:
+	if not forge_unlocked:
+		return false
 	var key := upgrade
 	if key == "dungeon_edge" or key == "warden_crossbow":
 		key = "weapon"
@@ -559,6 +784,7 @@ func _load_progress() -> void:
 	attempts = maxi(0, int(config.get_value("progress", "attempts", 0)))
 	music_volume = clampf(float(config.get_value("settings", "music_volume", 1.0)), 0.0, 1.0)
 	sfx_volume = clampf(float(config.get_value("settings", "sfx_volume", 1.0)), 0.0, 1.0)
+	last_active_profile_name = str(config.get_value("settings", "last_profile", "")).strip_edges()
 
 	var saved_profiles: Variant = config.get_value("profiles", "records", {})
 	if typeof(saved_profiles) == TYPE_DICTIONARY:
@@ -600,13 +826,19 @@ func _profile_key(username: String) -> String:
 	return username.strip_edges().to_lower()
 
 
-func _empty_profile_data(username: String, chosen_class: String = "swordsman") -> Dictionary:
+func _empty_profile_data(
+	username: String,
+	chosen_class: String = "swordsman",
+	chosen_difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
+) -> Dictionary:
 	var empty_upgrades: Dictionary = {}
 	for key in UPGRADE_COSTS:
 		empty_upgrades[key] = 0
 	return {
 		"username": username,
 		"player_class": ClassSkillCatalog.normalize_class(chosen_class),
+		"difficulty": DifficultyCatalog.normalize_difficulty(chosen_difficulty),
+		"cleared_difficulties": [],
 		"points": 0,
 		"souls": 0,
 		"attempts": 0,
@@ -617,11 +849,27 @@ func _empty_profile_data(username: String, chosen_class: String = "swordsman") -
 		"first_kill_soul_claimed": false,
 		"echoes": [],
 		"entry_tutorial_completed": false,
+		"forge_unlocked": false,
+		"forge_tutorial_completed": false,
+		"echo_revival_tutorial_completed": false,
 	}
 
 
 func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
 	var safe_class := ClassSkillCatalog.normalize_class(str(source.get("player_class", "swordsman")))
+	var safe_difficulty := DifficultyCatalog.normalize_difficulty(
+		str(source.get("difficulty", DifficultyCatalog.DEFAULT_DIFFICULTY))
+	)
+	var safe_cleared_difficulties: Array[String] = []
+	var loaded_cleared: Variant = source.get("cleared_difficulties", [])
+	if typeof(loaded_cleared) == TYPE_ARRAY:
+		for item in (loaded_cleared as Array):
+			var d := str(item).strip_edges().to_lower()
+			if DifficultyCatalog.is_valid_difficulty(d) and d not in safe_cleared_difficulties:
+				safe_cleared_difficulties.append(d)
+	safe_cleared_difficulties.sort_custom(func(a: String, b: String) -> bool:
+		return DifficultyCatalog.get_difficulty_rank(a) < DifficultyCatalog.get_difficulty_rank(b)
+	)
 	var safe_upgrades: Dictionary = {}
 	var loaded_upgrades: Variant = source.get("upgrades", {})
 	for key in UPGRADE_COSTS:
@@ -683,13 +931,29 @@ func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
 				safe_echoes.append(record)
 	var saved_tutorial_state: Variant = source.get("entry_tutorial_completed", false)
 	var saved_first_kill: Variant = source.get("first_kill_soul_claimed", false)
+	var has_any_upgrade := false
+	for lv_val in safe_upgrades.values():
+		if int(lv_val) > 0:
+			has_any_upgrade = true
+			break
+	var safe_attempts := maxi(0, int(source.get("attempts", 0)))
+	var safe_forge_unlocked := false
+	if source.has("forge_unlocked") and typeof(source.get("forge_unlocked")) == TYPE_BOOL:
+		safe_forge_unlocked = bool(source.get("forge_unlocked"))
+	else:
+		# Legacy saves from before the first-death lock keep Forge unlocked if they already ran/progressed
+		safe_forge_unlocked = safe_echoes.size() > 0 or safe_attempts > 0 or has_any_upgrade or not safe_skill_levels.is_empty()
+	var saved_forge_tut: Variant = source.get("forge_tutorial_completed", false)
+	var saved_echo_tut: Variant = source.get("echo_revival_tutorial_completed", false)
 
 	return {
 		"username": username,
 		"player_class": safe_class,
+		"difficulty": safe_difficulty,
+		"cleared_difficulties": safe_cleared_difficulties,
 		"points": maxi(0, int(source.get("points", 0))),
 		"souls": maxi(0, int(source.get("souls", 0))),
-		"attempts": maxi(0, int(source.get("attempts", 0))),
+		"attempts": safe_attempts,
 		"upgrades": safe_upgrades,
 		"skill_levels": safe_skill_levels,
 		"skill_shards": safe_skill_shards,
@@ -699,11 +963,29 @@ func _sanitize_profile_data(username: String, source: Dictionary) -> Dictionary:
 		"entry_tutorial_completed": (
 			bool(saved_tutorial_state) if typeof(saved_tutorial_state) == TYPE_BOOL else false
 		),
+		"forge_unlocked": safe_forge_unlocked,
+		"forge_tutorial_completed": (
+			bool(saved_forge_tut) if typeof(saved_forge_tut) == TYPE_BOOL else false
+		),
+		"echo_revival_tutorial_completed": (
+			bool(saved_echo_tut) if typeof(saved_echo_tut) == TYPE_BOOL else false
+		),
 	}
 
 
 func _apply_profile(profile: Dictionary) -> void:
 	player_class = ClassSkillCatalog.normalize_class(str(profile.get("player_class", "swordsman")))
+	difficulty = DifficultyCatalog.normalize_difficulty(str(profile.get("difficulty", DifficultyCatalog.DEFAULT_DIFFICULTY)))
+	cleared_difficulties.clear()
+	var saved_cleared: Variant = profile.get("cleared_difficulties", [])
+	if typeof(saved_cleared) == TYPE_ARRAY:
+		for item in (saved_cleared as Array):
+			var d := str(item).strip_edges().to_lower()
+			if DifficultyCatalog.is_valid_difficulty(d) and d not in cleared_difficulties:
+				cleared_difficulties.append(d)
+	cleared_difficulties.sort_custom(func(a: String, b: String) -> bool:
+		return DifficultyCatalog.get_difficulty_rank(a) < DifficultyCatalog.get_difficulty_rank(b)
+	)
 	points = int(profile.get("points", 0))
 	souls = int(profile.get("souls", 0))
 	attempts = int(profile.get("attempts", 0))
@@ -733,6 +1015,12 @@ func _apply_profile(profile: Dictionary) -> void:
 			if typeof(record) == TYPE_DICTIONARY:
 				echo_records.append(record.duplicate(true))
 	entry_tutorial_completed = bool(profile.get("entry_tutorial_completed", false))
+	forge_unlocked = bool(profile.get("forge_unlocked", false))
+	forge_tutorial_completed = bool(profile.get("forge_tutorial_completed", false))
+	echo_revival_tutorial_completed = bool(profile.get("echo_revival_tutorial_completed", false))
+	_last_run_unlocked_forge = false
+	_last_run_cleared_difficulty = false
+	_last_cleared_difficulty_id = ""
 	run_active = false
 	_run_reward = 0
 	_run_souls_earned = 0
@@ -741,6 +1029,8 @@ func _apply_profile(profile: Dictionary) -> void:
 
 func _reset_progress() -> void:
 	player_class = "swordsman"
+	difficulty = DifficultyCatalog.DEFAULT_DIFFICULTY
+	cleared_difficulties.clear()
 	points = 0
 	souls = 0
 	attempts = 0
@@ -752,6 +1042,12 @@ func _reset_progress() -> void:
 	equipped_skills = ["", "", ""]
 	echo_records.clear()
 	entry_tutorial_completed = false
+	forge_unlocked = false
+	forge_tutorial_completed = false
+	echo_revival_tutorial_completed = false
+	_last_run_unlocked_forge = false
+	_last_run_cleared_difficulty = false
+	_last_cleared_difficulty_id = ""
 	run_active = false
 	_run_reward = 0
 	_run_souls_earned = 0
@@ -830,6 +1126,8 @@ func _save_progress() -> bool:
 		_profiles[_profile_key(active_profile_name)] = {
 			"username": active_profile_name,
 			"player_class": player_class,
+			"difficulty": difficulty,
+			"cleared_difficulties": cleared_difficulties.duplicate(),
 			"points": points,
 			"souls": souls,
 			"attempts": attempts,
@@ -840,6 +1138,9 @@ func _save_progress() -> bool:
 			"first_kill_soul_claimed": first_kill_soul_claimed,
 			"echoes": echo_records.duplicate(true),
 			"entry_tutorial_completed": entry_tutorial_completed,
+			"forge_unlocked": forge_unlocked,
+			"forge_tutorial_completed": forge_tutorial_completed,
+			"echo_revival_tutorial_completed": echo_revival_tutorial_completed,
 		}
 	return _write_store()
 
@@ -853,6 +1154,7 @@ func _write_store() -> bool:
 	config.set_value("profiles", "records", _profiles)
 	config.set_value("settings", "music_volume", music_volume)
 	config.set_value("settings", "sfx_volume", sfx_volume)
+	config.set_value("settings", "last_profile", last_active_profile_name)
 	if config.has_section("progress"):
 		config.erase_section("progress")
 	if config.has_section("history"):

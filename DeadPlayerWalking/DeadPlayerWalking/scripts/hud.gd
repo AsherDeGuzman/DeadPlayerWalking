@@ -6,6 +6,9 @@ const HUD_INFO_PILL := preload("res://ASSETS/UI ASSETS/HUD/Hud Info Pill 9Slice.
 const HUD_SCRAP_EMBLEM := preload("res://ASSETS/UI ASSETS/HUD/Hud Scrap Emblem.png")
 const HUD_SOUL_EMBLEM := preload("res://ASSETS/PICKUPS AND GAMEPLAY ASSETS/Soul Currency/Soul — HUD Emblem.png")
 const HUD_PAUSE_BUTTON := preload("res://ASSETS/UI ASSETS/HUD/Hud Pause Button.png")
+const HUD_EXIT_ARROW := preload("res://ASSETS/UI ASSETS/HUD/Hud Exit Arrow.png")
+const HUD_SHIELD_STAMINA_ICON := preload("res://ASSETS/UI ASSETS/HUD/Hud Shield Stamina Icon.png")
+const FORGE_LOCK_ICON := preload("res://ASSETS/UI ASSETS/Menus/Icon — Forge Lock.png")
 const WEAPON_ICON_ATLAS := preload("res://ASSETS/WEAPON ASSETS/Asset 16 — Weapon inventory icons.png")
 const SKILL_ICON_ATLAS := preload("res://ASSETS/SKILL ASSETS/SKILL ICONS.jpg")
 const WEAPON_ICON_REGIONS := {
@@ -48,6 +51,7 @@ var _skill_bar_frame: Panel
 var _skill_slots: Array[ColorRect] = []
 var _skill_icons: Array[TextureRect] = []
 var _skill_cooldown_overlays: Array[ColorRect] = []
+var _skill_outline_indicators: Array[SkillOutlineIndicator] = []
 var _skill_cooldown_labels: Array[Label] = []
 var _skill_key_labels: Array[Label] = []
 var _skill_key_badges: Array[Panel] = []
@@ -98,6 +102,27 @@ var _damage_flash_alpha := 0.0
 var _heal_flash_alpha := 0.0
 var _low_health_pulse_time := 0.0
 var _low_health_active := false
+var _forge_unlocked := true
+var _enemy_counter_pill: Panel
+var _enemy_counter_label: Label
+var _difficulty_pill: Panel
+var _difficulty_crest: TextureRect
+var _difficulty_label: Label
+var _difficulty_id: String = DifficultyCatalog.DEFAULT_DIFFICULTY
+var _combat_status_label: Label
+var _guard_panel: Panel
+var _guard_icon: TextureRect
+var _guard_track: ColorRect
+var _guard_fill: ColorRect
+var _guard_label: Label
+var _guard_ratio := 1.0
+var _guard_is_blocking := false
+var _guard_is_broken := false
+var _guidance_root: Control
+var _guidance_arrow: TextureRect
+var _guidance_label: Label
+var _guidance_pulse_time := 0.0
+var _skill_lock_icons: Array[TextureRect] = []
 
 @onready var _floor_transition := $UI/Screen/FloorTransition as FloorCutsceneController
 
@@ -121,6 +146,7 @@ func _ready() -> void:
 	_build_top_right_status_overlay()
 	_build_toast_banner()
 	_build_boss_health_panel()
+	_build_guidance_indicator()
 
 	_touch_controls = TouchControls.new()
 	_touch_controls.name = "TouchControls"
@@ -172,6 +198,12 @@ func _build_top_left_vitals_overlay() -> void:
 	_apply_label_shadow(_health_label, Color(0.0, 0.0, 0.0, 0.92), 1)
 	_hud_root.add_child(_health_label)
 
+	_combat_status_label = _create_hud_value("CombatStatusValue", "", 11, Color("8ce8ff"))
+	_combat_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_combat_status_label, Color(0.0, 0.0, 0.0, 0.92), 1)
+	_combat_status_label.visible = false
+	_hud_root.add_child(_combat_status_label)
+
 	_weapon_pill = _create_nine_patch("WeaponPill", HUD_INFO_PILL, 18, 14, 18, 14)
 	_weapon_pill.modulate = Color(1.0, 1.0, 1.0, 0.92)
 	_hud_root.add_child(_weapon_pill)
@@ -193,6 +225,67 @@ func _build_top_left_vitals_overlay() -> void:
 	_apply_label_shadow(_weapon_swap_hint, Color(0.0, 0.0, 0.0, 0.85), 1)
 	_weapon_pill.add_child(_weapon_swap_hint)
 
+	_difficulty_pill = Panel.new()
+	_difficulty_pill.name = "DifficultyPill"
+	_difficulty_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var diff_style := StyleBoxFlat.new()
+	diff_style.bg_color = Color(0.055, 0.032, 0.055, 0.88)
+	diff_style.border_color = Color("f0b844")
+	diff_style.set_border_width_all(1)
+	diff_style.set_corner_radius_all(4)
+	_difficulty_pill.add_theme_stylebox_override("panel", diff_style)
+	_hud_root.add_child(_difficulty_pill)
+
+	_difficulty_crest = TextureRect.new()
+	_difficulty_crest.name = "DifficultyCrest"
+	_difficulty_crest.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_difficulty_crest.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_difficulty_crest.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_difficulty_pill.add_child(_difficulty_crest)
+
+	_difficulty_label = _create_hud_value("DifficultyValue", "MEDIUM", 11, Color("fff0ba"))
+	_difficulty_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_difficulty_label, Color(0.0, 0.0, 0.0, 0.9), 1)
+	_difficulty_pill.add_child(_difficulty_label)
+	set_difficulty(_difficulty_id)
+
+	_guard_panel = Panel.new()
+	_guard_panel.name = "TankGuardPanel"
+	_guard_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guard_panel.visible = false
+	var guard_style := StyleBoxFlat.new()
+	guard_style.bg_color = Color(0.07, 0.055, 0.065, 0.90)
+	guard_style.border_color = Color("d8a440")
+	guard_style.set_border_width_all(1)
+	guard_style.set_corner_radius_all(6)
+	_guard_panel.add_theme_stylebox_override("panel", guard_style)
+	_hud_root.add_child(_guard_panel)
+
+	_guard_icon = TextureRect.new()
+	_guard_icon.name = "GuardIcon"
+	_guard_icon.texture = HUD_SHIELD_STAMINA_ICON
+	_guard_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_guard_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_guard_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guard_panel.add_child(_guard_icon)
+
+	_guard_track = ColorRect.new()
+	_guard_track.name = "GuardTrack"
+	_guard_track.color = Color(0.14, 0.11, 0.12, 0.94)
+	_guard_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guard_panel.add_child(_guard_track)
+
+	_guard_fill = ColorRect.new()
+	_guard_fill.name = "GuardFill"
+	_guard_fill.color = Color("f2bc46")
+	_guard_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guard_panel.add_child(_guard_fill)
+
+	_guard_label = _create_hud_value("GuardLabel", "GUARD 100%", 9, Color("fff0c2"))
+	_guard_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_label_shadow(_guard_label, Color(0.0, 0.0, 0.0, 0.92), 1)
+	_guard_panel.add_child(_guard_label)
+
 
 func _build_top_right_status_overlay() -> void:
 	_zone_pill = _create_nine_patch("ZonePill", HUD_INFO_PILL, 18, 14, 18, 14)
@@ -213,6 +306,23 @@ func _build_top_right_status_overlay() -> void:
 	_room_number_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_apply_label_shadow(_room_number_label, Color(0.0, 0.0, 0.0, 0.88), 1)
 	_zone_pill.add_child(_room_number_label)
+
+	_enemy_counter_pill = Panel.new()
+	_enemy_counter_pill.name = "EnemyCounterPill"
+	_enemy_counter_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var ec_style := StyleBoxFlat.new()
+	ec_style.bg_color = Color(0.06, 0.032, 0.052, 0.86)
+	ec_style.border_color = Color("7a3548")
+	ec_style.set_border_width_all(1)
+	ec_style.set_corner_radius_all(3)
+	_enemy_counter_pill.add_theme_stylebox_override("panel", ec_style)
+	_hud_root.add_child(_enemy_counter_pill)
+
+	_enemy_counter_label = _create_hud_value("EnemyCounterValue", "", 11, Color("ffd2a0"))
+	_enemy_counter_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_label_shadow(_enemy_counter_label, Color(0.0, 0.0, 0.0, 0.9), 1)
+	_enemy_counter_pill.add_child(_enemy_counter_label)
+	_enemy_counter_pill.visible = false
 
 	_scrap_pill = _create_nine_patch("ScrapPill", HUD_INFO_PILL, 18, 14, 18, 14)
 	_scrap_pill.modulate = Color(1.0, 1.0, 1.0, 0.92)
@@ -367,6 +477,165 @@ func _build_boss_health_panel() -> void:
 	boss_content.add_child(_boss_label)
 
 
+func _build_guidance_indicator() -> void:
+	_guidance_root = Control.new()
+	_guidance_root.name = "GuidanceIndicator"
+	_guidance_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guidance_root.visible = false
+	_guidance_root.z_index = 6
+	_screen.add_child(_guidance_root)
+
+	_guidance_arrow = TextureRect.new()
+	_guidance_arrow.name = "GuidanceArrow"
+	_guidance_arrow.texture = HUD_EXIT_ARROW
+	_guidance_arrow.size = Vector2(38.0, 38.0)
+	_guidance_arrow.pivot_offset = Vector2(19.0, 19.0)
+	_guidance_arrow.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_guidance_arrow.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	_guidance_arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_guidance_root.add_child(_guidance_arrow)
+
+	_guidance_label = _label("EXIT OPEN", Vector2(-44.0, 36.0), Vector2(126.0, 18.0), 10, Color("ffe294"))
+	_guidance_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_label_shadow(_guidance_label, Color(0.0, 0.0, 0.0, 0.95), 1)
+	_guidance_root.add_child(_guidance_label)
+
+
+func set_forge_unlocked(unlocked: bool) -> void:
+	_forge_unlocked = unlocked
+	_update_skill_slots()
+
+
+func set_difficulty(diff_id: String) -> void:
+	_difficulty_id = DifficultyCatalog.normalize_difficulty(diff_id)
+	var ddef := DifficultyCatalog.get_difficulty_def(_difficulty_id)
+	var accent: Color = ddef["accent"] as Color
+	var secondary: Color = ddef["secondary"] as Color
+	if _difficulty_pill != null:
+		var st := _difficulty_pill.get_theme_stylebox("panel") as StyleBoxFlat
+		if st != null:
+			st.border_color = accent
+	if _difficulty_crest != null:
+		_difficulty_crest.texture = load(str(ddef["icon_path"])) as Texture2D
+	if _difficulty_label != null:
+		_difficulty_label.text = str(ddef["name"])
+		_difficulty_label.add_theme_color_override("font_color", secondary)
+
+
+func set_remaining_enemies(remaining: int, is_cleared: bool) -> void:
+	if _enemy_counter_pill == null or _enemy_counter_label == null:
+		return
+	_enemy_counter_pill.visible = true
+	var st := _enemy_counter_pill.get_theme_stylebox("panel") as StyleBoxFlat
+	if is_cleared or remaining <= 0:
+		_enemy_counter_label.text = "ROOM CLEARED  ↑"
+		_enemy_counter_label.add_theme_color_override("font_color", Color("9af2be"))
+		if st != null:
+			st.border_color = Color("469c6c")
+	else:
+		_enemy_counter_label.text = "%d FOE LEFT" % remaining if remaining == 1 else "%d FOES LEFT" % remaining
+		_enemy_counter_label.add_theme_color_override("font_color", Color("ff8c9a"))
+		if st != null:
+			st.border_color = Color("8c384b")
+
+
+func set_combat_status(shield_points: int, _max_hp: int, buff_time: float) -> void:
+	if _combat_status_label == null:
+		return
+	var parts: Array[String] = []
+	if shield_points > 0:
+		parts.append("SHIELD +%d" % shield_points)
+	if buff_time > 0.05:
+		parts.append("FURY %.1fs" % buff_time)
+	if parts.is_empty():
+		_combat_status_label.visible = false
+	else:
+		_combat_status_label.text = "  ·  ".join(parts)
+		_combat_status_label.visible = true
+
+
+func set_block_state(is_blocking: bool, stamina: float, max_stamina: float, guard_broken: bool) -> void:
+	_guard_is_blocking = is_blocking
+	_guard_is_broken = guard_broken
+	_guard_ratio = clampf(stamina / maxf(max_stamina, 1.0), 0.0, 1.0)
+	_refresh_guard_bar_visuals()
+
+
+func _refresh_guard_bar_visuals() -> void:
+	if _guard_panel == null:
+		return
+	var is_tank := _player_class == "tank" or _active_weapon_id == &"tank_bulwark"
+	_guard_panel.visible = is_tank
+	if not is_tank:
+		return
+	var style := _guard_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if _guard_is_broken:
+		_guard_fill.color = Color("ff5668")
+		_guard_label.text = "GUARD BREAK"
+		_guard_label.add_theme_color_override("font_color", Color("ff8c98"))
+		if style != null:
+			style.border_color = Color("ff5668")
+	elif _guard_is_blocking:
+		_guard_fill.color = Color("fff088")
+		_guard_label.text = "BLOCKING %d%%" % roundi(_guard_ratio * 100.0)
+		_guard_label.add_theme_color_override("font_color", Color("fff6c4"))
+		if style != null:
+			style.border_color = Color("fff088")
+	else:
+		_guard_fill.color = Color("f0b844")
+		_guard_label.text = "GUARD %d%%" % roundi(_guard_ratio * 100.0)
+		_guard_label.add_theme_color_override("font_color", Color("f2dca0"))
+		if style != null:
+			style.border_color = Color("b68634")
+	if _guard_track != null and _guard_fill != null:
+		_guard_fill.size.x = _guard_track.size.x * _guard_ratio
+
+
+func set_guidance_indicator(target_screen_pos: Vector2, kind: String, label_text: String) -> void:
+	if _guidance_root == null or _guidance_arrow == null or _guidance_label == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	if vp.x <= 0.0 or vp.y <= 0.0:
+		return
+	_guidance_root.visible = true
+	var center := vp * 0.5
+	var margin_x := 64.0
+	var margin_y_top := 78.0
+	var margin_y_bot := 124.0
+	var is_on_screen := (
+		target_screen_pos.x >= margin_x
+		and target_screen_pos.x <= vp.x - margin_x
+		and target_screen_pos.y >= margin_y_top
+		and target_screen_pos.y <= vp.y - margin_y_bot
+	)
+	var bob := sin(_guidance_pulse_time * 5.2) * 5.0
+	var tint := Color("ffd464") if kind == "chest" else (Color("ff7a92") if kind == "potion" else Color("ff9e5c"))
+	_guidance_arrow.modulate = tint
+	_guidance_label.add_theme_color_override("font_color", tint.lightened(0.25))
+	_guidance_label.text = label_text
+	if is_on_screen:
+		# Hover neatly above the target pointing downward toward it
+		_guidance_root.position = Vector2(target_screen_pos.x - 19.0, maxf(margin_y_top, target_screen_pos.y - 74.0 + bob))
+		_guidance_arrow.rotation = PI * 0.5
+		_guidance_label.position = Vector2(-44.0, -18.0)
+	else:
+		var dir := (target_screen_pos - center).normalized()
+		if dir.is_zero_approx():
+			dir = Vector2.UP
+		var clamped := Vector2(
+			clampf(target_screen_pos.x, margin_x, vp.x - margin_x),
+			clampf(target_screen_pos.y, margin_y_top, vp.y - margin_y_bot)
+		)
+		_guidance_root.position = clamped - Vector2(19.0, 19.0) + dir * bob
+		_guidance_arrow.rotation = dir.angle()
+		_guidance_label.position = Vector2(-44.0, 38.0)
+
+
+func hide_guidance_indicator() -> void:
+	if _guidance_root != null:
+		_guidance_root.visible = false
+
+
 func _build_skill_bar() -> void:
 	_skill_bar = Control.new()
 	_skill_bar.name = "SkillBar"
@@ -404,12 +673,28 @@ func _build_skill_bar() -> void:
 		slot.add_child(cooldown_overlay)
 		_skill_cooldown_overlays.append(cooldown_overlay)
 
+		var lock_ico := TextureRect.new()
+		lock_ico.name = "SkillLockIcon%d" % (skill_index + 1)
+		lock_ico.texture = FORGE_LOCK_ICON
+		lock_ico.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		lock_ico.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		lock_ico.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		lock_ico.visible = false
+		slot.add_child(lock_ico)
+		_skill_lock_icons.append(lock_ico)
+
 		var ready_flash := ColorRect.new()
 		ready_flash.name = "ReadyFlash"
 		ready_flash.color = Color(1.0, 0.85, 0.55, 0.0)
 		ready_flash.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		slot.add_child(ready_flash)
 		_skill_ready_flashes.append(ready_flash)
+
+		var outline_indicator := SkillOutlineIndicator.new()
+		outline_indicator.name = "SkillOutlineIndicator%d" % (skill_index + 1)
+		outline_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		slot.add_child(outline_indicator)
+		_skill_outline_indicators.append(outline_indicator)
 
 		var key_badge := Panel.new()
 		key_badge.name = "KeyBadge"
@@ -594,6 +879,7 @@ func _hide_combat_toast() -> void:
 
 
 func _process(delta: float) -> void:
+	_guidance_pulse_time += delta
 	if _zone_status_seconds_remaining > 0.0:
 		_zone_status_seconds_remaining = maxf(0.0, _zone_status_seconds_remaining - delta)
 		if _zone_status_seconds_remaining <= 0.0:
@@ -615,6 +901,8 @@ func _process(delta: float) -> void:
 		var current_cd := float(_slot_cooldowns[skill_index])
 		if current_cd > 0.0:
 			var next_cd := maxf(0.0, current_cd - delta)
+			if next_cd <= 0.02:
+				next_cd = 0.0
 			_slot_cooldowns[skill_index] = next_cd
 			needs_skill_refresh = true
 			if next_cd == 0.0:
@@ -646,16 +934,29 @@ func _process(delta: float) -> void:
 
 
 func _trigger_skill_ready_flash(skill_index: int) -> void:
-	if skill_index < 0 or skill_index >= _skill_ready_flashes.size():
+	if skill_index < 0:
 		return
-	var flash := _skill_ready_flashes[skill_index]
-	flash.color = Color(1.0, 0.86, 0.56, 0.55)
-	var tween := create_tween()
-	tween.tween_property(flash, "color:a", 0.0, 0.32).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if skill_index < _skill_outline_indicators.size():
+		var outline := _skill_outline_indicators[skill_index]
+		outline.flash_alpha = 0.92
+		outline.queue_redraw()
+		var outline_tween := create_tween()
+		outline_tween.tween_method(
+			func(alpha_val: float) -> void:
+				outline.flash_alpha = alpha_val
+				outline.queue_redraw(),
+			0.92,
+			0.0,
+			0.38
+		).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	if skill_index < _skill_ready_flashes.size():
+		var flash := _skill_ready_flashes[skill_index]
+		flash.color = Color(1.0, 0.86, 0.56, 0.0)
 
 
 func _update_points_font_size() -> void:
-	var scale_factor := get_viewport().get_visible_rect().size.x / 1280.0
+	var vp := get_viewport().get_visible_rect().size
+	var scale_factor := minf(vp.x / 1280.0, vp.y / 720.0)
 	var point_count_length := maxf(float(_points_label.text.length()), 2.0)
 	var font_size := minf(22.0, 68.0 / point_count_length) * scale_factor
 	_points_label.add_theme_font_size_override("font_size", maxi(12, roundi(font_size)))
@@ -719,6 +1020,15 @@ func hide_floor_transition() -> void:
 	await _floor_transition.hide_floor_cutscene()
 
 
+func show_victory_finale(player_class_name: String = "") -> void:
+	await _floor_transition.show_victory_finale(player_class_name)
+
+
+func request_skip_cutscene() -> void:
+	if _floor_transition != null:
+		_floor_transition.request_skip()
+
+
 func _get_class_weapon_texture(class_id: String) -> Texture2D:
 	match ClassSkillCatalog.normalize_class(class_id):
 		"mage":
@@ -751,15 +1061,20 @@ func set_class_loadout(player_class: String, equipped: Array[String], skill_leve
 			_weapon_icon.texture = wtex
 	if _touch_controls != null:
 		_touch_controls.set_weapon(_active_weapon_id)
+	_slot_cooldowns = [0.0, 0.0, 0.0]
 	for i in range(3):
 		var sid := _equipped_skills[i]
 		if not sid.is_empty():
 			var sdef := ClassSkillCatalog.get_skill_def(sid)
-			_slot_max_cooldowns[i] = maxf(0.5, float(sdef.get("cooldown", 4.0)))
+			var lv := maxi(1, int(_skill_unlock_levels.get(sid, 1)))
+			var base_cd := maxf(0.8, float(sdef.get("cooldown", 4.5)))
+			_slot_max_cooldowns[i] = maxf(1.0, base_cd * (1.0 - float(lv - 1) * 0.05))
 		else:
 			_slot_max_cooldowns[i] = 1.0
 	_update_skill_bar_theme()
 	_update_skill_slots()
+	_refresh_guard_bar_visuals()
+	_apply_responsive_layout()
 
 
 func set_weapon(display_name: String, weapon_id: StringName) -> void:
@@ -778,6 +1093,8 @@ func set_weapon(display_name: String, weapon_id: StringName) -> void:
 		_touch_controls.set_weapon(weapon_id)
 	_update_skill_bar_theme()
 	_update_skill_slots()
+	_refresh_guard_bar_visuals()
+	_apply_responsive_layout()
 
 
 func set_skill_unlocks(skill_levels: Dictionary) -> void:
@@ -788,7 +1105,10 @@ func set_skill_unlocks(skill_levels: Dictionary) -> void:
 func set_skill_state(weapon_id: StringName, cooldowns: Array[float]) -> void:
 	_skill_cooldowns_by_weapon[weapon_id] = cooldowns.duplicate()
 	for i in range(mini(3, cooldowns.size())):
-		_slot_cooldowns[i] = float(cooldowns[i])
+		var cd := float(cooldowns[i])
+		_slot_cooldowns[i] = cd
+		if cd > _slot_max_cooldowns[i]:
+			_slot_max_cooldowns[i] = cd
 	_update_skill_cooldown_visuals()
 
 
@@ -807,7 +1127,7 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 		return
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
-	var s := viewport_size.x / 1280.0
+	var s := minf(viewport_size.x / 1280.0, viewport_size.y / 720.0)
 	_hud_root.size = viewport_size
 
 	# Screen-edge vignette bars
@@ -865,6 +1185,25 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 	_health_label.position = Vector2(66.0, 4.0) * s
 	_health_label.size = Vector2(190.0, 20.0) * s
 	_health_label.add_theme_font_size_override("font_size", maxi(11, roundi(14.0 * s)))
+	var show_guard := _player_class == "tank" or _active_weapon_id == &"tank_bulwark"
+	if _guard_panel != null:
+		_guard_panel.visible = show_guard
+		_guard_panel.position = Vector2(20.0, 100.0) * s
+		_guard_panel.size = Vector2(292.0, 22.0) * s
+		_guard_icon.position = Vector2(8.0, 2.0) * s
+		_guard_icon.size = Vector2(18.0, 18.0) * s
+		_guard_track.position = Vector2(30.0, 7.0) * s
+		_guard_track.size = Vector2(158.0, 8.0) * s
+		_guard_fill.position = _guard_track.position
+		_guard_fill.size = Vector2(_guard_track.size.x * _guard_ratio, _guard_track.size.y)
+		_guard_label.position = Vector2(192.0, 2.0) * s
+		_guard_label.size = Vector2(92.0, 18.0) * s
+		_guard_label.add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
+	if _combat_status_label != null:
+		var status_y := 126.0 if show_guard else 98.0
+		_combat_status_label.position = Vector2(20.0, status_y) * s
+		_combat_status_label.size = Vector2(292.0, 18.0) * s
+		_combat_status_label.add_theme_font_size_override("font_size", maxi(9, roundi(10.5 * s)))
 
 	_weapon_pill.position = Vector2(20.0, 62.0) * s
 	_weapon_pill.size = Vector2(292.0, 34.0) * s
@@ -876,6 +1215,14 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 	_weapon_swap_hint.position = Vector2(214.0, 6.0) * s
 	_weapon_swap_hint.size = Vector2(68.0, 22.0) * s
 	_weapon_swap_hint.add_theme_font_size_override("font_size", maxi(8, roundi(10.0 * s)))
+	if _difficulty_pill != null:
+		_difficulty_pill.position = Vector2(302.0, 22.0) * s
+		_difficulty_pill.size = Vector2(116.0, 32.0) * s
+		_difficulty_crest.position = Vector2(6.0, 4.0) * s
+		_difficulty_crest.size = Vector2(24.0, 24.0) * s
+		_difficulty_label.position = Vector2(34.0, 4.0) * s
+		_difficulty_label.size = Vector2(76.0, 24.0) * s
+		_difficulty_label.add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * s)))
 
 	# Top-right floating floor/room pill, scrap counter pill, and pause medallion
 	_pause_button.position = Vector2(viewport_size.x - 58.0 * s, 13.0 * s)
@@ -908,6 +1255,12 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 	_room_number_label.position = Vector2(180.0, 8.0) * s
 	_room_number_label.size = Vector2(44.0, 26.0) * s
 	_room_number_label.add_theme_font_size_override("font_size", maxi(10, roundi(12.0 * s)))
+	if _enemy_counter_pill != null:
+		_enemy_counter_pill.position = Vector2(viewport_size.x - 420.0 * s, 62.0 * s)
+		_enemy_counter_pill.size = Vector2(236.0, 28.0) * s
+		_enemy_counter_label.position = Vector2(6.0, 2.0) * s
+		_enemy_counter_label.size = Vector2(224.0, 24.0) * s
+		_enemy_counter_label.add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * s)))
 
 	# Top-center floating boss health bar (anchored directly near top edge with no header gap)
 	var boss_width := 420.0 * s
@@ -940,7 +1293,7 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 func _layout_toast_banner(viewport_size: Vector2) -> void:
 	if _toast_panel == null:
 		return
-	var s := viewport_size.x / 1280.0
+	var s := minf(viewport_size.x / 1280.0, viewport_size.y / 720.0)
 	var toast_width := clampf(400.0 * s, 260.0, viewport_size.x - 80.0)
 	var toast_height := 36.0 * s
 	var boss_offset := 68.0 * s if (_boss_panel != null and _boss_panel.visible) else 0.0
@@ -961,11 +1314,15 @@ func _update_skill_slots() -> void:
 		var slot := _skill_slots[skill_index]
 		if sdef.is_empty():
 			_skill_icons[skill_index].texture = null
-			slot.tooltip_text = "Empty Skill Slot %d — Summon & equip skills in the Forge" % (skill_index + 1)
+			slot.tooltip_text = (
+				"Skill Slot %d Locked — Die on your first run to unlock Skills & Soul Gacha" % (skill_index + 1)
+				if not _forge_unlocked
+				else "Empty Skill Slot %d — Summon & equip skills in the Forge" % (skill_index + 1)
+			)
 			if skill_index < _skill_buttons.size():
 				_skill_buttons[skill_index].tooltip_text = slot.tooltip_text
 			if skill_index < _skill_name_labels.size():
-				_skill_name_labels[skill_index].text = "EMPTY"
+				_skill_name_labels[skill_index].text = "LOCKED" if not _forge_unlocked else "EMPTY"
 		else:
 			var icon_tex := load(ClassSkillCatalog.get_skill_icon_path(sid)) as Texture2D
 			_skill_icons[skill_index].texture = icon_tex
@@ -988,46 +1345,61 @@ func _update_skill_cooldown_visuals() -> void:
 		return
 	var cdef := ClassSkillCatalog.get_class_def(_player_class)
 	var accent: Color = cdef.get("accent", Color("ff4c64"))
-	var s := get_viewport().get_visible_rect().size.x / 1280.0
+	var vp := get_viewport().get_visible_rect().size
+	var s := minf(vp.x / 1280.0, vp.y / 720.0)
 	for skill_index in range(_skill_icons.size()):
 		var sid := _equipped_skills[skill_index] if skill_index < _equipped_skills.size() else ""
 		var unlocked := not sid.is_empty() and int(_skill_unlock_levels.get(sid, 0)) > 0
 		var remaining := float(_slot_cooldowns[skill_index]) if skill_index < _slot_cooldowns.size() else 0.0
 		var max_cd := maxf(0.1, float(_slot_max_cooldowns[skill_index]) if skill_index < _slot_max_cooldowns.size() else 1.0)
-		var on_cooldown := remaining > 0.0
+		var on_cooldown := remaining > 0.02
 		var overlay := _skill_cooldown_overlays[skill_index]
 		var icon := _skill_icons[skill_index]
+		var outline := _skill_outline_indicators[skill_index] if skill_index < _skill_outline_indicators.size() else null
 		if not unlocked:
 			overlay.visible = true
 			overlay.position = icon.position
 			overlay.size = icon.size
-			overlay.color = Color(0.02, 0.018, 0.036, 0.84)
+			overlay.color = Color(0.02, 0.018, 0.036, 0.78)
 			icon.modulate = Color(0.32, 0.30, 0.38, 0.82)
-			_skill_slots[skill_index].color = Color("16121c")
-			_skill_cooldown_labels[skill_index].visible = true
-			_skill_cooldown_labels[skill_index].text = "EMPTY"
-			_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
-			_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("96a6b8"))
+			_skill_slots[skill_index].color = Color("120c16")
+			if skill_index < _skill_lock_icons.size():
+				_skill_lock_icons[skill_index].visible = not _forge_unlocked
+			_skill_cooldown_labels[skill_index].visible = false
+			_skill_cooldown_labels[skill_index].text = ""
+			if outline != null:
+				outline.unlocked = false
+				outline.on_cooldown = false
+				outline.ready_progress = 0.0
+				outline.outline_color = Color("462d3c")
+				outline.queue_redraw()
 			continue
+		if skill_index < _skill_lock_icons.size():
+			_skill_lock_icons[skill_index].visible = false
 		var sdef := ClassSkillCatalog.get_skill_def(sid)
 		var rar_color: Color = ClassSkillCatalog.RARITY_COLORS.get(str(sdef.get("rarity", "common")), accent)
-		overlay.color = Color(0.02, 0.015, 0.035, 0.78)
+		overlay.position = icon.position
+		overlay.size = icon.size
+		overlay.color = Color(0.02, 0.015, 0.035, 0.56)
 		overlay.visible = on_cooldown
+		icon.modulate = Color(0.56, 0.54, 0.60, 1.0) if on_cooldown else Color.WHITE
+		_skill_slots[skill_index].color = Color("140d16")
+		if outline != null:
+			var frac := clampf(remaining / max_cd, 0.0, 1.0) if on_cooldown else 0.0
+			outline.unlocked = true
+			outline.on_cooldown = on_cooldown
+			outline.ready_progress = 1.0 - frac if on_cooldown else 1.0
+			outline.outline_color = rar_color
+			outline.queue_redraw()
 		if on_cooldown:
-			var frac := clampf(remaining / max_cd, 0.0, 1.0)
-			var sweep_h := icon.size.y * frac
-			overlay.position = Vector2(icon.position.x, icon.position.y + (icon.size.y - sweep_h))
-			overlay.size = Vector2(icon.size.x, sweep_h)
-		icon.modulate = Color(0.58, 0.56, 0.62, 1.0) if on_cooldown else Color.WHITE
-		_skill_slots[skill_index].color = Color("181018") if on_cooldown else rar_color.darkened(0.35)
-		_skill_cooldown_labels[skill_index].visible = on_cooldown
-		_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(17.0 * s)))
-		_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("fff3db"))
-		if on_cooldown:
+			_skill_cooldown_labels[skill_index].visible = true
+			_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(17.0 * s)))
+			_skill_cooldown_labels[skill_index].add_theme_color_override("font_color", Color("fff3db"))
 			_skill_cooldown_labels[skill_index].text = (
-				"%.1f" % remaining if remaining < 1.0 else str(ceili(remaining))
+				"%.1f" % maxf(0.1, remaining) if remaining < 1.0 else str(ceili(remaining))
 			)
 		else:
+			_skill_cooldown_labels[skill_index].visible = false
 			_skill_cooldown_labels[skill_index].text = ""
 
 
@@ -1035,9 +1407,9 @@ func _layout_skill_bar(viewport_size: Vector2, scale_factor: float) -> void:
 	if _skill_bar == null:
 		return
 	var slot_size := 62.0 * scale_factor
-	var gap := 12.0 * scale_factor
-	var pad_x := 16.0 * scale_factor
-	var pad_top := 12.0 * scale_factor
+	var gap := 16.0 * scale_factor
+	var pad_x := 18.0 * scale_factor
+	var pad_top := 14.0 * scale_factor
 	var name_height := 16.0 * scale_factor
 	var pad_bottom := 10.0 * scale_factor
 	var inner_width := slot_size * 3.0 + gap * 2.0
@@ -1053,27 +1425,37 @@ func _layout_skill_bar(viewport_size: Vector2, scale_factor: float) -> void:
 		var slot_x := pad_x + float(skill_index) * (slot_size + gap)
 		slot.position = Vector2(slot_x, pad_top)
 		slot.size = Vector2(slot_size, slot_size)
-		var inset := 2.0 * scale_factor
+		var inset := 3.0 * scale_factor
 		_skill_icons[skill_index].position = Vector2.ONE * inset
 		_skill_icons[skill_index].size = Vector2.ONE * (slot_size - inset * 2.0)
 		_skill_cooldown_overlays[skill_index].position = _skill_icons[skill_index].position
 		_skill_cooldown_overlays[skill_index].size = _skill_icons[skill_index].size
+		if skill_index < _skill_outline_indicators.size():
+			_skill_outline_indicators[skill_index].position = Vector2.ZERO
+			_skill_outline_indicators[skill_index].size = Vector2(slot_size, slot_size)
+			_skill_outline_indicators[skill_index].border_width = maxf(2.0, 2.8 * scale_factor)
+			_skill_outline_indicators[skill_index].queue_redraw()
+		if skill_index < _skill_lock_icons.size():
+			var l_size := slot_size * 0.46
+			_skill_lock_icons[skill_index].position = Vector2((slot_size - l_size) * 0.5, (slot_size - l_size) * 0.52)
+			_skill_lock_icons[skill_index].size = Vector2(l_size, l_size)
 		if skill_index < _skill_ready_flashes.size():
 			_skill_ready_flashes[skill_index].position = _skill_icons[skill_index].position
 			_skill_ready_flashes[skill_index].size = _skill_icons[skill_index].size
 		var badge_size := Vector2(18.0 * scale_factor, 18.0 * scale_factor)
+		var badge_pos := Vector2(-4.0 * scale_factor, -5.0 * scale_factor)
 		if skill_index < _skill_key_badges.size():
-			_skill_key_badges[skill_index].position = Vector2(3.0 * scale_factor, 3.0 * scale_factor)
+			_skill_key_badges[skill_index].position = badge_pos
 			_skill_key_badges[skill_index].size = badge_size
-		_skill_key_labels[skill_index].position = Vector2(3.0 * scale_factor, 2.0 * scale_factor)
+		_skill_key_labels[skill_index].position = badge_pos
 		_skill_key_labels[skill_index].size = badge_size
-		_skill_key_labels[skill_index].add_theme_font_size_override("font_size", maxi(9, roundi(11.0 * scale_factor)))
+		_skill_key_labels[skill_index].add_theme_font_size_override("font_size", maxi(9, roundi(10.5 * scale_factor)))
 		_skill_cooldown_labels[skill_index].position = Vector2.ZERO
 		_skill_cooldown_labels[skill_index].size = Vector2(slot_size, slot_size)
 		_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(17.0 * scale_factor)))
 		if skill_index < _skill_name_labels.size():
-			_skill_name_labels[skill_index].position = Vector2(slot_x - 4.0 * scale_factor, pad_top + slot_size + 2.0 * scale_factor)
-			_skill_name_labels[skill_index].size = Vector2(slot_size + 8.0 * scale_factor, name_height)
+			_skill_name_labels[skill_index].position = Vector2(slot_x - 5.0 * scale_factor, pad_top + slot_size + 3.0 * scale_factor)
+			_skill_name_labels[skill_index].size = Vector2(slot_size + 10.0 * scale_factor, name_height)
 			_skill_name_labels[skill_index].add_theme_font_size_override("font_size", maxi(7, roundi(8.5 * scale_factor)))
 		if skill_index < _skill_buttons.size():
 			_skill_buttons[skill_index].position = Vector2.ZERO
@@ -1149,3 +1531,89 @@ func _label(text: String, position: Vector2, dimensions: Vector2, font_size: int
 	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return label
+
+
+class SkillOutlineIndicator extends Control:
+	var unlocked: bool = false
+	var on_cooldown: bool = false
+	var ready_progress: float = 1.0
+	var outline_color: Color = Color("ff4c64")
+	var flash_alpha: float = 0.0
+	var border_width: float = 2.6
+
+	func _draw() -> void:
+		if size.x <= 4.0 or size.y <= 4.0:
+			return
+		var half_w := border_width * 0.5
+		var rect := Rect2(
+			Vector2(half_w, half_w),
+			Vector2(maxf(2.0, size.x - border_width), maxf(2.0, size.y - border_width))
+		)
+
+		if not unlocked:
+			draw_rect(rect, outline_color, false, maxf(1.5, border_width * 0.72), true)
+			return
+
+		if on_cooldown:
+			# Recessed dark iron track around the full skill outline
+			draw_rect(rect, Color(0.08, 0.05, 0.08, 0.94), false, border_width, true)
+			# Cooldown recharge sweep directly along the perimeter outline
+			_draw_perimeter_progress(rect, clampf(ready_progress, 0.0, 1.0))
+		else:
+			# Crisp glowing outline when skill is ready (no cooldown timer/overlay)
+			var glow_col := Color(outline_color.r, outline_color.g, outline_color.b, 0.34)
+			draw_rect(rect, glow_col, false, border_width + 2.2, true)
+			draw_rect(rect, outline_color, false, border_width, true)
+			_draw_corner_accents(rect, outline_color.lightened(0.32))
+
+		if flash_alpha > 0.01:
+			var flash_col := Color(1.0, 0.92, 0.68, flash_alpha)
+			draw_rect(rect, flash_col, false, border_width + 2.6, true)
+
+	func _draw_perimeter_progress(rect: Rect2, progress: float) -> void:
+		if progress <= 0.001:
+			return
+		var top_mid := Vector2(rect.position.x + rect.size.x * 0.5, rect.position.y)
+		var top_right := Vector2(rect.end.x, rect.position.y)
+		var bot_right := Vector2(rect.end.x, rect.end.y)
+		var bot_left := Vector2(rect.position.x, rect.end.y)
+		var top_left := Vector2(rect.position.x, rect.position.y)
+		var segments: Array = [
+			[top_mid, top_right],
+			[top_right, bot_right],
+			[bot_right, bot_left],
+			[bot_left, top_left],
+			[top_left, top_mid],
+		]
+		var perimeter := 2.0 * (rect.size.x + rect.size.y)
+		var remaining_dist := perimeter * progress
+		var bloom_col := Color(outline_color.r, outline_color.g, outline_color.b, 0.36)
+		var core_col := outline_color.lightened(0.22)
+		var tip := top_mid
+		for seg in segments:
+			if remaining_dist <= 0.0:
+				break
+			var a: Vector2 = seg[0]
+			var b: Vector2 = seg[1]
+			var seg_len := a.distance_to(b)
+			if seg_len <= 0.001:
+				continue
+			var end_pt := b if remaining_dist >= seg_len else a.lerp(b, remaining_dist / seg_len)
+			draw_line(a, end_pt, bloom_col, border_width + 2.4, true)
+			draw_line(a, end_pt, core_col, border_width, true)
+			tip = end_pt
+			remaining_dist -= seg_len
+		draw_circle(tip, maxf(2.0, border_width * 0.85), Color("fff4dc"))
+
+	func _draw_corner_accents(rect: Rect2, accent_col: Color) -> void:
+		var tick := minf(7.0, rect.size.x * 0.14)
+		var w := maxf(1.4, border_width * 0.72)
+		# Top-right
+		draw_line(Vector2(rect.end.x - tick, rect.position.y), Vector2(rect.end.x, rect.position.y), accent_col, w, true)
+		draw_line(Vector2(rect.end.x, rect.position.y), Vector2(rect.end.x, rect.position.y + tick), accent_col, w, true)
+		# Bottom-right
+		draw_line(Vector2(rect.end.x, rect.end.y - tick), Vector2(rect.end.x, rect.end.y), accent_col, w, true)
+		draw_line(Vector2(rect.end.x - tick, rect.end.y), Vector2(rect.end.x, rect.end.y), accent_col, w, true)
+		# Bottom-left
+		draw_line(Vector2(rect.position.x, rect.end.y - tick), Vector2(rect.position.x, rect.end.y), accent_col, w, true)
+		draw_line(Vector2(rect.position.x, rect.end.y), Vector2(rect.position.x + tick, rect.end.y), accent_col, w, true)

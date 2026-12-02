@@ -9,6 +9,7 @@ signal potion_collected(stack_count: int)
 signal scrap_collected(amount: int)
 signal soul_collected(amount: int)
 signal first_kill_soul_claimed
+signal echo_revival_observed(echo_node: FacilityEnemy, grave_node: Node2D, record: Dictionary)
 
 @export var player_scene: PackedScene
 @export var enemy_scene: PackedScene
@@ -35,6 +36,7 @@ var run_number: int = 1
 var points_total: int = 0
 var souls_total: int = 0
 var guarantee_first_kill_soul: bool = false
+var difficulty_id: String = DifficultyCatalog.DEFAULT_DIFFICULTY
 
 var _player: RunnerController
 var _hud: CanvasLayer
@@ -50,11 +52,17 @@ var _transition_pending := false
 var _run_over := false
 var _completed_floor_rewards: Dictionary = {}
 var _last_known_player_health := -1
+var _echo_revival_pending_in_room := false
+var _echo_revival_token := 0
+var _forge_unlocked := true
+var _victory_finale_playing := false
 
 
 func _process(_delta: float) -> void:
-	if _current_room != null and _current_room.is_exit_unlocked() and _current_room.is_player_at_exit(_player):
-		_on_room_exit_entered()
+	if _current_room != null and _current_room.is_exit_unlocked():
+		_update_cleared_room_guidance()
+		if _current_room.is_player_at_exit(_player):
+			_on_room_exit_entered()
 
 
 func _ready() -> void:
@@ -89,6 +97,10 @@ func _ready() -> void:
 	_player.player_died.connect(_on_player_died)
 	_player.weapon_changed.connect(_hud.set_weapon)
 	_player.skill_state_changed.connect(_hud.set_skill_state)
+	if _player.has_signal("combat_status_changed") and _hud.has_method("set_combat_status"):
+		_player.combat_status_changed.connect(_hud.set_combat_status)
+	if _player.has_signal("block_state_changed") and _hud.has_method("set_block_state"):
+		_player.block_state_changed.connect(_hud.set_block_state)
 	_player.position = Vector2(640.0, 610.0)
 	_hud.call("set_health", _player.health, _player.max_health)
 	_hud.call("set_potion_count", _player.potion_count)
@@ -98,6 +110,10 @@ func _ready() -> void:
 
 	if _touch_controls != null:
 		_touch_controls.attack_pressed.connect(_player.request_attack)
+		if _touch_controls.has_signal("attack_held_changed") and _player.has_method("set_touch_attack_held"):
+			_touch_controls.attack_held_changed.connect(_player.set_touch_attack_held)
+		if _touch_controls.has_signal("block_held_changed") and _player.has_method("set_touch_block_held"):
+			_touch_controls.block_held_changed.connect(_player.set_touch_block_held)
 		_touch_controls.dodge_pressed.connect(_player.request_dodge)
 		_touch_controls.interact_pressed.connect(_try_interact)
 		_touch_controls.target_tapped.connect(_on_target_tapped)
@@ -112,7 +128,9 @@ func begin_run(
 	new_run_number: int,
 	starting_points: int,
 	starting_souls: int = 0,
-	guarantee_first_soul: bool = false
+	guarantee_first_soul: bool = false,
+	forge_is_unlocked: bool = true,
+	run_difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
 ) -> void:
 	run_stats = stats.duplicate(true)
 	saved_echoes = echoes.duplicate(true)
@@ -120,10 +138,14 @@ func begin_run(
 	points_total = starting_points
 	souls_total = starting_souls
 	guarantee_first_kill_soul = guarantee_first_soul
+	_forge_unlocked = forge_is_unlocked
+	difficulty_id = DifficultyCatalog.normalize_difficulty(run_difficulty)
 	_floor_index = 0
 	_room_index = 0
 	_transition_pending = false
 	_run_over = false
+	_victory_finale_playing = false
+	_echo_revival_token += 1
 	_completed_floor_rewards.clear()
 	_player.configure(run_stats, _touch_controls)
 	_player.position = Vector2(640.0, 610.0)
@@ -135,6 +157,12 @@ func begin_run(
 	_hud.call("set_points", points_total)
 	if _hud.has_method("set_souls"):
 		_hud.call("set_souls", souls_total)
+	if _hud.has_method("set_forge_unlocked"):
+		_hud.call("set_forge_unlocked", _forge_unlocked)
+	if _hud.has_method("set_difficulty"):
+		_hud.call("set_difficulty", difficulty_id)
+	if _hud.has_method("hide_guidance_indicator"):
+		_hud.call("hide_guidance_indicator")
 	if _hud.has_method("set_class_loadout"):
 		var eq_raw: Variant = run_stats.get("equipped_skills", ["", "", ""])
 		var eq_arr: Array[String] = ["", "", ""]
@@ -144,13 +172,19 @@ func begin_run(
 		_hud.call("set_class_loadout", str(run_stats.get("player_class", "swordsman")), eq_arr, run_stats.get("skill_levels", {}))
 	elif _hud.has_method("set_skill_unlocks"):
 		_hud.call("set_skill_unlocks", run_stats.get("skill_upgrades", {}))
+	if _hud.has_method("set_block_state") and _player.has_method("get_block_stamina"):
+		_hud.call("set_block_state", _player.is_blocking(), _player.get_block_stamina(), _player.get_block_max_stamina(), _player.is_guard_broken())
 	_load_current_room()
+	_trigger_room_echo_revival_notice_if_any(0.42)
 
 
 func end_run() -> void:
 	_run_over = true
+	_echo_revival_token += 1
 	set_process(false)
 	_hud.visible = false
+	if _hud.has_method("hide_guidance_indicator"):
+		_hud.call("hide_guidance_indicator")
 	if _player != null:
 		_player.set_controls_enabled(false)
 	if is_instance_valid(_current_room):
@@ -178,6 +212,11 @@ func get_current_room() -> DungeonRoom:
 func set_choice_paused(paused: bool) -> void:
 	if _player != null:
 		_player.set_controls_enabled(not paused)
+
+
+func grant_post_tutorial_grace(duration: float = 0.55) -> void:
+	if _player != null and _player.has_method("grant_invulnerability_grace"):
+		_player.call("grant_invulnerability_grace", duration)
 
 
 func set_points_total(value: int) -> void:
@@ -231,7 +270,8 @@ func _load_current_room() -> void:
 		previous_self_scene,
 		boss_scene,
 		saved_echoes,
-		_get_room_layout_seed()
+		_get_room_layout_seed(),
+		difficulty_id
 	)
 	_current_room.room_cleared.connect(_on_room_cleared)
 	_current_room.exit_entered.connect(_on_room_exit_entered)
@@ -242,11 +282,64 @@ func _load_current_room() -> void:
 	_current_room.boss_encounter_started.connect(_on_boss_encounter_started)
 	_current_room.boss_health_changed.connect(_hud.set_boss_health)
 	_current_room.boss_defeated.connect(_on_boss_defeated)
+	_current_room.remaining_enemies_changed.connect(_on_remaining_enemies_changed)
 	if _current_room.get_parent() != _room_container:
 		_room_container.add_child(_current_room)
 	_player.global_position = _current_room.to_global(Vector2(640.0, 610.0))
 	_player.velocity = Vector2.ZERO
 	_update_hud_location(floor_definition)
+	if _hud.has_method("hide_guidance_indicator"):
+		_hud.call("hide_guidance_indicator")
+	_on_remaining_enemies_changed(_current_room.get_remaining_enemy_count(), _current_room.is_exit_unlocked())
+
+
+func _on_remaining_enemies_changed(remaining: int, is_cleared: bool) -> void:
+	if _hud != null and _hud.has_method("set_remaining_enemies"):
+		_hud.call("set_remaining_enemies", remaining, is_cleared)
+
+
+func _trigger_room_echo_revival_notice_if_any(delay_seconds: float) -> void:
+	if _run_over or _current_room == null:
+		return
+	var info := _current_room.get_first_reviving_echo_info()
+	if info.is_empty():
+		return
+	var echo_node := info.get("echo") as FacilityEnemy
+	var grave_node := info.get("grave") as Node2D
+	var record: Dictionary = info.get("record", {}) as Dictionary
+	if not is_instance_valid(echo_node) or not is_instance_valid(grave_node):
+		return
+	_echo_revival_token += 1
+	var my_token := _echo_revival_token
+	_await_and_emit_echo_revival(my_token, echo_node, grave_node, record, delay_seconds)
+
+
+func _await_and_emit_echo_revival(
+	token: int,
+	echo_node: FacilityEnemy,
+	grave_node: Node2D,
+	record: Dictionary,
+	delay_seconds: float
+) -> void:
+	if delay_seconds > 0.0:
+		await get_tree().create_timer(delay_seconds, false).timeout
+	if _run_over or token != _echo_revival_token or not is_instance_valid(_current_room):
+		return
+	if not is_instance_valid(echo_node) or not is_instance_valid(grave_node):
+		return
+	echo_revival_observed.emit(echo_node, grave_node, record)
+
+
+func _update_cleared_room_guidance() -> void:
+	if _hud == null or not _hud.has_method("set_guidance_indicator") or _current_room == null:
+		return
+	var target_info := _current_room.get_active_guidance_target()
+	if target_info.is_empty():
+		_hud.call("hide_guidance_indicator")
+		return
+	var world_pos: Vector2 = target_info["world_pos"] as Vector2
+	var screen_pos := get_viewport().get_canvas_transform() * world_pos
+	_hud.call("set_guidance_indicator", screen_pos, str(target_info["kind"]), str(target_info["label"]))
 
 
 func _on_first_kill_soul_claimed() -> void:
@@ -318,8 +411,103 @@ func _on_boss_encounter_started(boss: DungeonBoss) -> void:
 func _on_boss_defeated(boss_id: StringName) -> void:
 	_hud.hide_boss_health()
 	if boss_id == &"hollow_warden":
-		_complete_floor(10)
-		_finish_run(true)
+		if _victory_finale_playing or _run_over:
+			return
+		_victory_finale_playing = true
+		call_deferred("_play_final_boss_defeat_sequence")
+
+
+func _play_final_boss_defeat_sequence() -> void:
+	if _run_over:
+		return
+	set_process(false)
+	if _player != null:
+		_player.set_controls_enabled(false)
+		_player.velocity = Vector2.ZERO
+	_audio_manager.play_sfx("boss_descent")
+
+	# Stage A: In-world Hollow Warden shatter shockwave, soul release burst & camera shake
+	var burst_origin := _player.global_position + Vector2(0.0, -140.0) if _player != null else Vector2(640.0, 260.0)
+	if is_instance_valid(_current_room):
+		var boss_node := _current_room.get_node_or_null("Enemies/DungeonBoss") as Node2D
+		if boss_node != null and is_instance_valid(boss_node):
+			burst_origin = boss_node.global_position
+		_spawn_final_boss_shatter_vfx(_current_room, _current_room.to_local(burst_origin))
+	if _player != null and _player.has_method("_trigger_camera_shake"):
+		_player.call("_trigger_camera_shake", 13.0, 0.72)
+
+	await get_tree().create_timer(1.05, false).timeout
+	if _run_over or not is_inside_tree():
+		return
+
+	# Stage B: Full-screen 3-beat animated victory finale cutscene
+	_audio_manager.set_music_theme("victory")
+	var class_name_str := str(ClassSkillCatalog.get_class_def(_player.player_class).get("name", "")) if _player != null else ""
+	var diff_name_str := str(DifficultyCatalog.get_difficulty_def(difficulty_id).get("name", "MEDIUM"))
+	var victory_banner_tag := ("%s  ·  %s" % [class_name_str, diff_name_str]) if not class_name_str.is_empty() else diff_name_str
+	if _hud != null and _hud.has_method("show_victory_finale"):
+		await _hud.call("show_victory_finale", victory_banner_tag)
+	if _run_over or not is_inside_tree():
+		return
+
+	_complete_floor(10)
+	_finish_run(true)
+
+
+func _spawn_final_boss_shatter_vfx(parent_room: Node2D, local_origin: Vector2) -> void:
+	var vfx_holder := Node2D.new()
+	vfx_holder.name = "FinalBossShatterVfx"
+	vfx_holder.position = local_origin
+	vfx_holder.z_index = 18
+	parent_room.add_child(vfx_holder)
+
+	# Three staggered expanding golden-crimson-cyan shockwave rings
+	var ring_specs := [
+		{"color": Color("ffe694"), "width": 9.0, "max_scale": 5.4, "delay": 0.0, "dur": 0.85},
+		{"color": Color("ff4462"), "width": 7.0, "max_scale": 6.8, "delay": 0.14, "dur": 0.92},
+		{"color": Color("82e4ff"), "width": 5.0, "max_scale": 7.6, "delay": 0.28, "dur": 0.96},
+	]
+	for spec in ring_specs:
+		var ring := Line2D.new()
+		ring.closed = true
+		ring.width = float(spec["width"])
+		ring.default_color = spec["color"] as Color
+		var pts := PackedVector2Array()
+		for i in range(48):
+			var ang := TAU * float(i) / 48.0
+			pts.append(Vector2(cos(ang) * 44.0, sin(ang) * 32.0))
+		ring.points = pts
+		ring.scale = Vector2.ONE * 0.25
+		ring.modulate.a = 0.0
+		vfx_holder.add_child(ring)
+		var rt := ring.create_tween()
+		rt.tween_interval(float(spec["delay"]))
+		rt.tween_property(ring, "modulate:a", 0.95, 0.08)
+		rt.parallel().tween_property(ring, "scale", Vector2.ONE * float(spec["max_scale"]), float(spec["dur"])).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		rt.parallel().tween_property(ring, "modulate:a", 0.0, float(spec["dur"]) * 0.72).set_delay(float(spec["dur"]) * 0.28)
+
+	# 18 freed cyan-gold soul orbs bursting outward and rising heavenward
+	for idx in range(18):
+		var orb := Polygon2D.new()
+		var r := 6.0 if idx % 2 == 0 else 4.5
+		var poly := PackedVector2Array()
+		for k in range(10):
+			var a := TAU * float(k) / 10.0
+			poly.append(Vector2(cos(a) * r, sin(a) * r))
+		orb.polygon = poly
+		orb.color = Color("96ecff") if idx % 2 == 0 else Color("ffe088")
+		vfx_holder.add_child(orb)
+		var angle := TAU * float(idx) / 18.0 + float(idx % 3) * 0.15
+		var dist := 90.0 + float(idx % 4) * 48.0
+		var target_pos := Vector2(cos(angle) * dist, sin(angle) * dist * 0.65 - 120.0 - float(idx % 3) * 45.0)
+		var ot := orb.create_tween().set_parallel(true)
+		ot.tween_property(orb, "position", target_pos, 0.95).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		ot.tween_property(orb, "scale", Vector2.ONE * 1.6, 0.35)
+		ot.tween_property(orb, "modulate:a", 0.0, 0.45).set_delay(0.55)
+
+	var cleanup := vfx_holder.create_tween()
+	cleanup.tween_interval(1.35)
+	cleanup.tween_callback(vfx_holder.queue_free)
 
 
 func _complete_floor(floor_number: int) -> void:
@@ -380,6 +568,7 @@ func _advance_from_exit() -> void:
 		return
 	_player.set_controls_enabled(true)
 	_transition_pending = false
+	_trigger_room_echo_revival_notice_if_any(0.32)
 
 
 func _update_hud_location(floor_definition: FloorDefinition) -> void:
@@ -400,8 +589,13 @@ func _try_interact() -> void:
 	if _current_room != null and _current_room.is_exit_unlocked() and _current_room.is_player_at_exit(_player):
 		_on_room_exit_entered()
 		return
-	if _player != null and _player.use_potion():
-		_hud.call("show_zone_message", "POTION USED  /  %d LEFT" % _player.potion_count)
+	if _player != null:
+		if _player.use_potion():
+			_hud.call("show_zone_message", "POTION USED  /  %d LEFT" % _player.potion_count)
+		elif _player.potion_count <= 0:
+			_hud.call("show_zone_message", "NO POTIONS  ·  OPEN ROOM CHESTS FOR POTIONS")
+		elif _player.health >= _player.max_health - 1:
+			_hud.call("show_zone_message", "HEALTH FULL")
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -440,6 +634,8 @@ func _finish_run(completed: bool) -> void:
 	_player.set_controls_enabled(false)
 	_audio_manager.play_sfx("victory" if completed else "defeat")
 	var run_record := _player.build_run_record()
+	run_record["reached_floor"] = _floor_index + 1
+	run_record["reached_room"] = _room_index + 1
 	if not completed and is_instance_valid(_current_room):
 		var death_position := _current_room.to_local(_player.global_position)
 		run_record["death_floor"] = _floor_index + 1

@@ -63,6 +63,7 @@ const CLASS_DEFINITIONS := {
 		"accent": Color("ff4460"),
 		"secondary": Color("ffd690"),
 		"emblem_path": "res://ASSETS/UI ASSETS/Classes/swordsman.png",
+		"chibi_icon_path": "res://ASSETS/UI ASSETS/Classes/chibi_swordsman.png",
 	},
 	"marksman": {
 		"id": "marksman",
@@ -81,12 +82,13 @@ const CLASS_DEFINITIONS := {
 		"accent": Color("3ce8ad"),
 		"secondary": Color("d0fff0"),
 		"emblem_path": "res://ASSETS/UI ASSETS/Classes/marksman.png",
+		"chibi_icon_path": "res://ASSETS/UI ASSETS/Classes/chibi_marksman.png",
 	},
 	"tank": {
 		"id": "tank",
 		"name": "TANK",
 		"title": "IRON VANGUARD",
-		"description": "Armored juggernaut wielding Bastion Sword & Tower Shield with 28% damage reduction.",
+		"description": "Armored juggernaut wielding Bastion Sword & Tower Shield with 28% damage reduction and active Shield Block (Right-Click / F).",
 		"weapon_name": "BASTION SWORD & SHIELD",
 		"weapon_id": &"tank_bulwark",
 		"is_ranged": false,
@@ -99,6 +101,7 @@ const CLASS_DEFINITIONS := {
 		"accent": Color("f0b844"),
 		"secondary": Color("fff2ba"),
 		"emblem_path": "res://ASSETS/UI ASSETS/Classes/tank.png",
+		"chibi_icon_path": "res://ASSETS/UI ASSETS/Classes/chibi_tank.png",
 	},
 	"mage": {
 		"id": "mage",
@@ -117,6 +120,7 @@ const CLASS_DEFINITIONS := {
 		"accent": Color("a860ff"),
 		"secondary": Color("74e8ff"),
 		"emblem_path": "res://ASSETS/UI ASSETS/Classes/mage.png",
+		"chibi_icon_path": "res://ASSETS/UI ASSETS/Classes/chibi_mage.png",
 	},
 }
 
@@ -429,6 +433,11 @@ static func normalize_class(class_id: String) -> String:
 
 static func get_class_def(class_id: String) -> Dictionary:
 	return CLASS_DEFINITIONS[normalize_class(class_id)] as Dictionary
+
+
+static func get_class_chibi_icon_path(class_id: String) -> String:
+	var cdef := get_class_def(class_id)
+	return str(cdef.get("chibi_icon_path", cdef.get("emblem_path", "")))
 
 
 static func get_skill_def(skill_id: String) -> Dictionary:

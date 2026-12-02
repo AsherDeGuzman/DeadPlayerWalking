@@ -251,12 +251,15 @@ var max_health: int = 42
 var health: int = 42
 var attack_damage: int = 8
 var movement_speed: float = 92.0
+var difficulty_id: String = DifficultyCatalog.DEFAULT_DIFFICULTY
 var echo_label: String = "PREVIOUS SELF"
 
 var _has_crossbow := false
+var _echo_class := "swordsman"
 var _windup_time := 0.0
 var _windup_is_ranged := false
 var _attack_cooldown := 0.7
+var _effective_attack_cooldown := 0.7
 var _death_time := 0.0
 var _hit_flash := 0.0
 var _stun_time := 0.0
@@ -348,7 +351,8 @@ func configure_player(
 		movement_speed = archetype.movement_speed
 		_knockback_time = 0.0
 		_knockback_velocity = Vector2.ZERO
-		_attack_cooldown = archetype.attack_cooldown
+		_effective_attack_cooldown = archetype.attack_cooldown
+		_attack_cooldown = _effective_attack_cooldown
 		_has_crossbow = false
 		_mob_skill_active = &""
 		_mob_skill_windup = 0.0
@@ -362,6 +366,7 @@ func configure_player(
 		return
 
 	echo_label = str(record.get("label", "PREVIOUS SELF"))
+	_echo_class = str(record.get("player_class", "swordsman"))
 	var raw_weapons: Variant = record.get("weapon_archetypes", [])
 	_has_crossbow = typeof(raw_weapons) == TYPE_ARRAY and "warden_crossbow" in raw_weapons
 	_echo_skill_levels.clear()
@@ -433,16 +438,31 @@ func configure_archetype(configuration: EnemyArchetype) -> void:
 		_configure_animation()
 
 
-func configure_for_floor(floor_number: int, _room_entry_count: int = 0) -> void:
+func configure_for_floor(
+	floor_number: int,
+	_room_entry_count: int = 0,
+	run_difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
+) -> void:
 	if is_previous_self:
 		return
+	difficulty_id = DifficultyCatalog.normalize_difficulty(run_difficulty)
+	var ddef := DifficultyCatalog.get_difficulty_def(difficulty_id)
+	var hp_mult := float(ddef.get("mob_health_mult", 1.0))
+	var dmg_mult := float(ddef.get("mob_damage_mult", 1.0))
+	var spd_mult := float(ddef.get("mob_speed_mult", 1.0))
+	var cd_mult := float(ddef.get("mob_cooldown_mult", 1.0))
 	var floor_steps := maxi(0, floor_number - 1)
-	max_health = roundi(float(archetype.maximum_health) * (1.0 + float(floor_steps) * FLOOR_HEALTH_STEP))
+	var base_hp := float(archetype.maximum_health) * hp_mult
+	var base_dmg := float(archetype.attack_damage) * dmg_mult
+	var base_speed := archetype.movement_speed * spd_mult
+	max_health = maxi(1, roundi(base_hp * (1.0 + float(floor_steps) * FLOOR_HEALTH_STEP)))
 	health = max_health
-	attack_damage = roundi(float(archetype.attack_damage) * (1.0 + float(floor_steps) * FLOOR_DAMAGE_STEP))
-	var floor_speed := archetype.movement_speed + float(floor_steps) * FLOOR_SPEED_STEP
+	attack_damage = maxi(1, roundi(base_dmg * (1.0 + float(floor_steps) * FLOOR_DAMAGE_STEP)))
+	var floor_speed := base_speed + float(floor_steps) * FLOOR_SPEED_STEP * spd_mult
 	var melee_mobility := MELEE_MOBILITY_MULTIPLIER if not archetype.is_ranged else 1.0
-	movement_speed = minf(floor_speed * melee_mobility, 400.0)
+	movement_speed = minf(floor_speed * melee_mobility, 420.0)
+	_effective_attack_cooldown = maxf(0.35, archetype.attack_cooldown * cd_mult)
+	_attack_cooldown = _effective_attack_cooldown
 	_update_health_bar()
 	queue_redraw()
 
@@ -450,8 +470,11 @@ func configure_for_floor(floor_number: int, _room_entry_count: int = 0) -> void:
 func apply_stun(duration: float) -> void:
 	if health <= 0 or duration <= 0.0:
 		return
+	var was_stunned := _stun_time > 0.0
 	_stun_time = maxf(_stun_time, duration)
 	_cancel_mob_skill()
+	if not was_stunned:
+		_spawn_damage_popup("STUNNED!", Color("8ce8ff"), 11)
 
 
 func _cancel_mob_skill() -> void:
@@ -489,6 +512,12 @@ func take_damage(amount: int) -> void:
 	health = maxi(0, health - amount)
 	_update_health_bar()
 	_hit_flash = 0.16
+	var is_heavy := amount >= 16
+	_spawn_damage_popup(
+		"-%d" % amount,
+		Color("ffd86e") if is_heavy else Color("f8f0ea"),
+		15 if is_heavy else 12
+	)
 	if health == 0:
 		_cancel_mob_skill()
 		_spawn_death_effect()
@@ -504,6 +533,32 @@ func take_damage(amount: int) -> void:
 	if _animation_sprite != null and not is_previous_self:
 		_play_animation("hurt")
 	queue_redraw()
+
+
+func _spawn_damage_popup(text: String, tint: Color, font_size: int = 12) -> void:
+	if not is_inside_tree() or get_parent() == null:
+		return
+	var popup := Label.new()
+	popup.name = "DamagePopup"
+	popup.text = text
+	popup.z_index = 14
+	popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var jitter_x := randf_range(-14.0, 14.0)
+	var base_y := -96.0 if is_previous_self else -72.0
+	popup.global_position = global_position + Vector2(-44.0 + jitter_x, base_y)
+	popup.size = Vector2(88.0, 22.0)
+	popup.add_theme_font_size_override("font_size", font_size)
+	popup.add_theme_color_override("font_color", tint)
+	popup.add_theme_color_override("font_shadow_color", Color(0.02, 0.01, 0.03, 0.96))
+	popup.add_theme_constant_override("shadow_offset_x", 1)
+	popup.add_theme_constant_override("shadow_offset_y", 1)
+	get_parent().add_child(popup)
+	var tw := popup.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(popup, "global_position:y", popup.global_position.y - 34.0, 0.58).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(popup, "modulate:a", 0.0, 0.58).set_delay(0.18)
+	tw.chain().tween_callback(popup.queue_free)
 
 
 func _spawn_death_effect() -> void:
@@ -671,7 +726,7 @@ func _physics_process(delta: float) -> void:
 				if is_previous_self:
 					melee_dmg = maxi(1, roundi(float(attack_damage) * _echo_sword_mult))
 				target.take_damage(melee_dmg)
-			_attack_cooldown = archetype.attack_cooldown if not is_previous_self else 1.15
+			_attack_cooldown = _effective_attack_cooldown if not is_previous_self else 1.15
 			_windup_is_ranged = false
 	if _windup_time > 0.0:
 		queue_redraw()
@@ -840,8 +895,8 @@ func _execute_charged_arrow() -> void:
 	_spawn_mob_skill_vfx("charged_arrow", global_position + dir * 34.0, dir.angle(), Vector2.ONE * 0.65)
 	var dmg := maxi(1, roundi(float(attack_damage) * 1.6))
 	var bolt := _spawn_custom_projectile(dir, dmg, 840.0, 620.0, "ChargedArrowProjectile", 0)
-	if bolt != null and bolt.has_method("set_tinted_visuals"):
-		bolt.call("set_tinted_visuals", Color("fff2c4"), Color("ff4838"), Color("ff7838"), 1.4)
+	if bolt != null and bolt.has_method("set_projectile_style"):
+		bolt.call("set_projectile_style", "ember_bolt", 1.18)
 	if _audio_manager != null:
 		_audio_manager.play_sfx("skill_quick_draw")
 	if _animation_sprite != null:
@@ -1534,14 +1589,22 @@ func _spawn_enemy_projectile(direction: Vector2) -> void:
 				0
 			)
 			if bolt != null:
-				bolt.set_phantom_visuals()
+				if bolt.has_method("set_projectile_style"):
+					bolt.call("set_projectile_style", "soul_wisp", 1.05)
+				else:
+					bolt.set_phantom_visuals()
 		return
 	_spawn_projectile(direction, "DungeonArcherProjectile", _get_attack_range())
 
 
 func _spawn_echo_projectile(direction: Vector2) -> void:
 	var dmg := maxi(1, roundi(float(attack_damage) * _echo_crossbow_mult))
-	_spawn_custom_projectile(direction, dmg, 560.0, ECHO_RANGED_RANGE, "PreviousSelfProjectile", 0)
+	var bolt := _spawn_custom_projectile(direction, dmg, 560.0, ECHO_RANGED_RANGE, "PreviousSelfProjectile", 0)
+	if bolt != null and bolt.has_method("set_projectile_style"):
+		if _echo_class == "mage":
+			bolt.call("set_projectile_style", "arcane_orb", 1.05)
+		elif _echo_class == "marksman":
+			bolt.call("set_projectile_style", "ranger_bolt", 1.0)
 
 
 func _spawn_projectile(direction: Vector2, projectile_name: String, projectile_range: float) -> void:

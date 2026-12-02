@@ -57,6 +57,10 @@ const EFFECT_PATHS: Dictionary = {
 	"chest_open": "res://assets/audio/chest_open.wav",
 	"scrap_pickup": "res://assets/audio/scrap_pickup.wav",
 	"soul_pickup": "res://assets/audio/soul_pickup.wav",
+	"shield_raise": "res://assets/audio/shield_raise.wav",
+	"shield_block": "res://assets/audio/shield_block.wav",
+	"shield_perfect_block": "res://assets/audio/shield_perfect_block.wav",
+	"shield_guard_break": "res://assets/audio/shield_guard_break.wav",
 }
 const SFX_CHANNEL_COUNT := 8
 const GENERATED_SAMPLE_RATE := 22050
@@ -329,6 +333,22 @@ func _create_generated_wave(effect_name: String, loop: bool = false) -> AudioStr
 			start_frequency = 520.0
 			end_frequency = 1180.0
 			duration = 0.34
+		"shield_raise":
+			start_frequency = 175.0
+			end_frequency = 290.0
+			duration = 0.14
+		"shield_block":
+			start_frequency = 560.0
+			end_frequency = 190.0
+			duration = 0.22
+		"shield_perfect_block":
+			start_frequency = 840.0
+			end_frequency = 1480.0
+			duration = 0.36
+		"shield_guard_break":
+			start_frequency = 260.0
+			end_frequency = 54.0
+			duration = 0.44
 
 	var sample_count := roundi(float(GENERATED_SAMPLE_RATE) * duration)
 	var pcm_data := PackedByteArray()

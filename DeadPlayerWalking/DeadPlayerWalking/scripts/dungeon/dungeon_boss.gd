@@ -223,6 +223,8 @@ var max_health := 220
 var health := 220
 var attack_damage := 12
 var movement_speed := 92.0
+var difficulty_id: String = DifficultyCatalog.DEFAULT_DIFFICULTY
+var _difficulty_cooldown_mult := 1.0
 var _accent_color := Color("ff4c64")
 var _secondary_color := Color("ffcad4")
 var _preferred_distance := 210.0
@@ -359,7 +361,8 @@ func configure(
 	_source_snapshot: Dictionary = {},
 	final_boss: bool = false,
 	floor_number: int = 10,
-	requested_boss_id: StringName = &""
+	requested_boss_id: StringName = &"",
+	run_difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
 ) -> void:
 	if player == null:
 		push_error("A dungeon boss cannot be configured without the current player.")
@@ -368,6 +371,12 @@ func configure(
 	is_final_boss = final_boss or requested_boss_id == &"hollow_warden"
 	_mini_boss_config = {}
 	is_mini_boss = false
+	difficulty_id = DifficultyCatalog.normalize_difficulty(run_difficulty)
+	var ddef := DifficultyCatalog.get_difficulty_def(difficulty_id)
+	var hp_mult := float(ddef.get("mob_health_mult", 1.0))
+	var dmg_mult := float(ddef.get("mob_damage_mult", 1.0))
+	var spd_mult := float(ddef.get("mob_speed_mult", 1.0))
+	_difficulty_cooldown_mult = float(ddef.get("mob_cooldown_mult", 1.0))
 
 	var floor_steps := maxi(0, floor_number - 1)
 	if is_final_boss:
@@ -377,9 +386,9 @@ func configure(
 		_accent_color = Color("ff3550")
 		_secondary_color = Color("ffcad4")
 		_preferred_distance = 210.0
-		max_health = FINAL_BOSS_MAX_HEALTH
-		attack_damage = FINAL_BOSS_ATTACK_DAMAGE
-		movement_speed = 160.0
+		max_health = maxi(1, roundi(float(FINAL_BOSS_MAX_HEALTH) * hp_mult))
+		attack_damage = maxi(1, roundi(float(FINAL_BOSS_ATTACK_DAMAGE) * dmg_mult))
+		movement_speed = minf(160.0 * spd_mult, 240.0)
 	elif MINI_BOSS_CATALOG.has(requested_boss_id):
 		is_mini_boss = true
 		boss_id = requested_boss_id
@@ -389,10 +398,10 @@ func configure(
 		_accent_color = _mini_boss_config["accent"] as Color
 		_secondary_color = _mini_boss_config["secondary"] as Color
 		_preferred_distance = float(_mini_boss_config.get("preferred_distance", 180.0))
-		max_health = maxi(1, MINI_BOSS_BASE_HEALTH + floor_steps * MINI_BOSS_HEALTH_PER_FLOOR)
-		attack_damage = maxi(1, MINI_BOSS_BASE_DAMAGE + floor_steps * MINI_BOSS_DAMAGE_PER_FLOOR)
+		max_health = maxi(1, roundi(float(MINI_BOSS_BASE_HEALTH + floor_steps * MINI_BOSS_HEALTH_PER_FLOOR) * hp_mult))
+		attack_damage = maxi(1, roundi(float(MINI_BOSS_BASE_DAMAGE + floor_steps * MINI_BOSS_DAMAGE_PER_FLOOR) * dmg_mult))
 		var role_base_speed := 122.0 if boss_role == &"melee" else (112.0 if boss_role == &"ranged" else 106.0)
-		movement_speed = minf(role_base_speed + float(floor_steps) * 4.5, 162.0)
+		movement_speed = minf((role_base_speed + float(floor_steps) * 4.5) * spd_mult, 220.0)
 	else:
 		boss_id = &"previous_self"
 		boss_name = "THE PREVIOUS SELF"
@@ -400,15 +409,15 @@ func configure(
 		_accent_color = Color("ff4c64")
 		_secondary_color = Color("f5d9e8")
 		_preferred_distance = 210.0
-		max_health = maxi(1, MINI_BOSS_BASE_HEALTH + floor_steps * MINI_BOSS_HEALTH_PER_FLOOR)
-		attack_damage = maxi(1, MINI_BOSS_BASE_DAMAGE + floor_steps * MINI_BOSS_DAMAGE_PER_FLOOR)
-		movement_speed = minf(BOSS_BASE_SPEED + float(floor_steps) * BOSS_SPEED_PER_FLOOR, 140.0)
+		max_health = maxi(1, roundi(float(MINI_BOSS_BASE_HEALTH + floor_steps * MINI_BOSS_HEALTH_PER_FLOOR) * hp_mult))
+		attack_damage = maxi(1, roundi(float(MINI_BOSS_BASE_DAMAGE + floor_steps * MINI_BOSS_DAMAGE_PER_FLOOR) * dmg_mult))
+		movement_speed = minf((BOSS_BASE_SPEED + float(floor_steps) * BOSS_SPEED_PER_FLOOR) * spd_mult, 200.0)
 
 	health = max_health
 	_is_dying = false
 	_is_enraged = false
 	_windup_time = 0.0
-	_attack_cooldown = 0.85 if is_final_boss else 1.05
+	_attack_cooldown = maxf(0.55, (0.85 if is_final_boss else 1.05) * _difficulty_cooldown_mult)
 	_skill_effect_time = 0.0
 	_hurt_anim_time = 0.0
 	_charge_time = 0.0
@@ -561,6 +570,7 @@ func take_damage(amount: int) -> void:
 		return
 	health = maxi(0, health - amount)
 	_hit_flash = 0.16
+	_spawn_boss_damage_popup(amount)
 	health_changed.emit(boss_name, health, max_health)
 
 	# Trigger Phase 2 Enrage at 50% HP on the Final Boss
@@ -602,6 +612,31 @@ func take_damage(amount: int) -> void:
 			_animation_sprite.animation_finished.connect(queue_free, CONNECT_ONE_SHOT)
 		else:
 			queue_free()
+
+
+func _spawn_boss_damage_popup(amount: int) -> void:
+	if not is_inside_tree() or get_parent() == null:
+		return
+	var popup := Label.new()
+	popup.name = "BossDamagePopup"
+	popup.text = "-%d" % amount
+	popup.z_index = 15
+	popup.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	popup.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var is_heavy := amount >= 18
+	popup.global_position = global_position + Vector2(-48.0 + randf_range(-20.0, 20.0), -116.0)
+	popup.size = Vector2(96.0, 24.0)
+	popup.add_theme_font_size_override("font_size", 16 if is_heavy else 13)
+	popup.add_theme_color_override("font_color", Color("ffd86e") if is_heavy else Color("fff0e6"))
+	popup.add_theme_color_override("font_shadow_color", Color(0.02, 0.01, 0.03, 0.96))
+	popup.add_theme_constant_override("shadow_offset_x", 1)
+	popup.add_theme_constant_override("shadow_offset_y", 1)
+	get_parent().add_child(popup)
+	var tw := popup.create_tween()
+	tw.set_parallel(true)
+	tw.tween_property(popup, "global_position:y", popup.global_position.y - 40.0, 0.62).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	tw.tween_property(popup, "modulate:a", 0.0, 0.62).set_delay(0.20)
+	tw.chain().tween_callback(popup.queue_free)
 
 
 func _trigger_phase_enrage() -> void:
@@ -698,7 +733,8 @@ func _physics_process(delta: float) -> void:
 		_windup_time = maxf(0.0, _windup_time - delta)
 		if _windup_time <= 0.0:
 			_fire_attack()
-			_attack_cooldown = (0.94 if _is_enraged else 1.28) if is_final_boss else 1.55
+			var base_boss_cd := (0.94 if _is_enraged else 1.28) if is_final_boss else 1.55
+			_attack_cooldown = maxf(0.62, base_boss_cd * _difficulty_cooldown_mult)
 	queue_redraw()
 
 
@@ -978,7 +1014,7 @@ func _execute_projectile_spread(angles: Array, speed: float, max_range: float, d
 		_audio_manager.play_sfx("crossbow_fire")
 	var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
 	for angle in angles:
-		_spawn_boss_projectile(_attack_direction.rotated(float(angle)), dmg, speed, max_range, pierce, 1.15)
+		_spawn_boss_projectile(_attack_direction.rotated(float(angle)), dmg, speed, max_range, pierce, 1.12, vfx_name)
 
 
 func _execute_sniper_rail_shot(speed: float, max_range: float, dmg_mult: float, pierce: int) -> void:
@@ -986,7 +1022,7 @@ func _execute_sniper_rail_shot(speed: float, max_range: float, dmg_mult: float, 
 	if _audio_manager != null:
 		_audio_manager.play_sfx("skill_shadow_shot")
 	var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
-	_spawn_boss_projectile(_attack_direction, dmg, speed, max_range, pierce, 1.45)
+	_spawn_boss_projectile(_attack_direction, dmg, speed, max_range, pierce, 1.32, "sniper_rail")
 
 
 func _execute_radial_projectile_nova(count: int, speed: float, max_range: float, dmg_mult: float, vfx_name: String) -> void:
@@ -996,7 +1032,7 @@ func _execute_radial_projectile_nova(count: int, speed: float, max_range: float,
 	var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
 	for i in range(count):
 		var ang := (TAU * float(i) / float(maxi(1, count))) + _aura_time * 0.4
-		_spawn_boss_projectile(Vector2(cos(ang), sin(ang)), dmg, speed, max_range, 0, 1.12)
+		_spawn_boss_projectile(Vector2(cos(ang), sin(ang)), dmg, speed, max_range, 0, 1.08, vfx_name)
 
 
 func _execute_ground_eruption(center: Vector2, vfx_name: String, radius: float, dmg_mult: float, extra_blasts: int) -> void:
@@ -1061,13 +1097,38 @@ func _execute_arena_blink(vfx_name: String) -> void:
 		_audio_manager.play_sfx("skill_phantom_vault")
 
 
+func _resolve_boss_projectile_style(vfx_name: String = "") -> String:
+	match boss_id:
+		&"frost_matriarch":
+			return "frost_shard"
+		&"crypt_marksman":
+			return "ember_bolt"
+		&"bone_cantor":
+			return "soul_wisp"
+		&"iron_juggernaut":
+			return "ember_bolt"
+		&"plague_harvester":
+			return "venom_dart"
+		&"crimson_archon":
+			return "crimson_orb"
+		&"grave_hunter":
+			return "shadow_bolt" if vfx_name == "sniper_rail" else "soul_wisp"
+		&"chain_warden":
+			return "ember_bolt"
+		&"hollow_warden":
+			return "crimson_orb"
+		_:
+			return "crimson_orb"
+
+
 func _spawn_boss_projectile(
 	direction: Vector2,
 	dmg: int,
 	speed: float,
 	max_range: float,
 	pierce: int,
-	scale_mult: float
+	scale_mult: float,
+	vfx_name: String = ""
 ) -> void:
 	var pool := get_node_or_null("/root/ProjectilePool") as GameProjectilePool
 	if pool == null:
@@ -1085,7 +1146,10 @@ func _spawn_boss_projectile(
 	)
 	if projectile != null:
 		projectile.global_position = global_position + direction.normalized() * 40.0
-		if projectile.has_method("set_tinted_visuals"):
+		var style_id := _resolve_boss_projectile_style(vfx_name)
+		if not style_id.is_empty() and projectile.has_method("set_projectile_style"):
+			projectile.call("set_projectile_style", style_id, scale_mult, _accent_color)
+		elif projectile.has_method("set_tinted_visuals"):
 			projectile.call("set_tinted_visuals", _secondary_color, _accent_color, _accent_color, scale_mult)
 
 
@@ -1172,6 +1236,8 @@ func _fire_rift_volley() -> void:
 			projectile.global_position = global_position + _attack_direction * 46.0
 			if is_final_boss and projectile.has_method("set_boss_rift_visuals"):
 				projectile.call("set_boss_rift_visuals")
+			elif projectile.has_method("set_projectile_style"):
+				projectile.call("set_projectile_style", _resolve_boss_projectile_style("rift_volley"), 1.05, _accent_color)
 
 
 func _fire_sigil_burst() -> void:

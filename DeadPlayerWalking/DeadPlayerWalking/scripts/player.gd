@@ -8,6 +8,8 @@ signal skill_state_changed(weapon_id: StringName, cooldowns: Array[float])
 signal dodge_started
 signal weapon_changed(display_name: String, weapon_id: StringName)
 signal potion_count_changed(count: int)
+signal combat_status_changed(shield_points: int, max_hp: int, buff_time: float)
+signal block_state_changed(is_blocking: bool, stamina: float, max_stamina: float, guard_broken: bool)
 
 const WEAPON_CONFIGS := [
 	preload("res://resources/weapons/dungeon_edge.tres"),
@@ -36,11 +38,32 @@ const CLASS_CUSTOM_SHEETS := {
 		"ranged_attack": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Basic Attack Sheet.png", "frames": 8, "fps": 20.0, "loop": false},
 		"skill_cast": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Skill Cast Sheet.png", "frames": 10, "fps": 20.0, "loop": false},
 		"shield_bash": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Shield Bash Sheet.png", "frames": 10, "fps": 22.0, "loop": false},
+		"block_start": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Block Start Sheet.png", "frames": 4, "fps": 22.0, "loop": false},
+		"block_hold": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Block Hold Sheet.png", "frames": 6, "fps": 8.0, "loop": true},
+		"block_walk": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Block Walk Sheet.png", "frames": 8, "fps": 9.0, "loop": true},
+		"block_impact": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Block Impact Sheet.png", "frames": 6, "fps": 24.0, "loop": false},
 		"hurt": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Hurt Sheet.png", "frames": 4, "fps": 16.0, "loop": false},
 		"death": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Death Sheet.png", "frames": 6, "fps": 11.0, "loop": false},
 		"dodge": {"path": "res://ASSETS/PLAYER ASSETS/Tank/Tank — Dodge Sheet.png", "frames": 6, "fps": 20.0, "loop": false},
 	},
 }
+const TANK_BLOCK_VFX_SHEETS := {
+	&"impact": {"path": "res://ASSETS/VISUAL EFFECTS ASSETS/Tank Shield Block Impact VFX Sheet.png", "frames": 8, "fps": 26.0},
+	&"parry": {"path": "res://ASSETS/VISUAL EFFECTS ASSETS/Tank Shield Perfect Parry VFX Sheet.png", "frames": 10, "fps": 28.0},
+	&"guard_break": {"path": "res://ASSETS/VISUAL EFFECTS ASSETS/Tank Shield Guard Break VFX Sheet.png", "frames": 8, "fps": 22.0},
+}
+const TANK_BLOCK_MAX_STAMINA := 100.0
+const TANK_BLOCK_PERFECT_WINDOW := 0.28
+const TANK_BLOCK_HOLD_DRAIN_PER_SEC := 6.0
+const TANK_BLOCK_REGEN_PER_SEC := 34.0
+const TANK_BLOCK_REGEN_DELAY := 0.55
+const TANK_BLOCK_GUARD_BREAK_DURATION := 2.4
+const TANK_BLOCK_MIN_STAMINA_TO_RAISE := 12.0
+const TANK_BLOCK_MOVE_SPEED_MULTIPLIER := 0.50
+const TANK_PERFECT_PARRY_STUN_RADIUS := 135.0
+const TANK_PERFECT_PARRY_STUN_DURATION := 0.70
+const TANK_PERFECT_PARRY_KNOCKBACK := 210.0
+const TANK_PERFECT_PARRY_STAMINA_REFUND := 18.0
 const CUSTOM_RIG_SCALE := Vector2(0.58, 0.58)
 const CUSTOM_RIG_POSITION := Vector2(0.0, -34.0)
 const TANK_SHIELD_BASH_SKILLS := [
@@ -259,6 +282,7 @@ var _shield_time: float = 0.0
 var _warcry_buff_time: float = 0.0
 var _active_class_skill_timer: float = 0.0
 static var _class_vfx_cache: Dictionary = {}
+static var _tank_block_vfx_cache: Dictionary = {}
 static var _class_body_frames_cache: Dictionary = {}
 static var _default_body_frames: SpriteFrames
 static var _additive_vfx_material: CanvasItemMaterial
@@ -314,6 +338,20 @@ var _pickup_anim_duration := 0.38
 var _pickup_anim_color := Color("ffd666")
 var _pickup_y_offset := 0.0
 var _pickup_tween: Tween
+var _touch_attack_held := false
+var _touch_block_held := false
+var _is_blocking := false
+var _block_stamina := TANK_BLOCK_MAX_STAMINA
+var _block_perfect_time := 0.0
+var _block_regen_delay := 0.0
+var _block_guard_break_time := 0.0
+var _block_impact_flash := 0.0
+var _last_emitted_block_state := ""
+var _buffered_dodge_time := 0.0
+var _buffered_skill_slot := -1
+var _buffered_skill_time := 0.0
+var _last_emitted_shield := -1
+var _last_emitted_buff_tenth := -1
 
 @onready var _animated_sprite := $AnimatedSprite2D as AnimatedSprite2D
 @onready var _directional_sprite := $DirectionalSprite as AnimatedSprite2D
@@ -434,10 +472,26 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_shield_time = 0.0
 	_warcry_buff_time = 0.0
 	_active_class_skill_timer = 0.0
+	_touch_attack_held = false
+	_touch_block_held = false
+	_is_blocking = false
+	_block_stamina = TANK_BLOCK_MAX_STAMINA
+	_block_perfect_time = 0.0
+	_block_regen_delay = 0.0
+	_block_guard_break_time = 0.0
+	_block_impact_flash = 0.0
+	_last_emitted_block_state = ""
+	_buffered_dodge_time = 0.0
+	_buffered_skill_slot = -1
+	_buffered_skill_time = 0.0
+	_last_emitted_shield = -1
+	_last_emitted_buff_tenth = -1
+	combat_status_changed.emit(0, max_health, 0.0)
 	touch_controls = controls
 	_dodge_time = 0.0
 	_dodge_cooldown = 0.0
 	_update_dash_cooldown_indicator()
+	_emit_block_state(true)
 	is_alive = true
 	controls_enabled = true
 	potion_count = 0
@@ -460,10 +514,118 @@ func configure(stats: Dictionary, controls: Node) -> void:
 func set_controls_enabled(enabled: bool) -> void:
 	controls_enabled = enabled
 	if not enabled:
+		_touch_attack_held = false
+		_touch_block_held = false
+		stop_block()
+		if touch_controls is TouchControls:
+			(touch_controls as TouchControls).reset_input()
+		_buffered_dodge_time = 0.0
+		_buffered_skill_slot = -1
+		_buffered_skill_time = 0.0
 		velocity = Vector2.ZERO
 		_end_melee_attack()
 		_cancel_skill_animation()
 		queue_redraw()
+
+
+func set_touch_attack_held(is_held: bool) -> void:
+	_touch_attack_held = is_held
+
+
+func set_touch_block_held(is_held: bool) -> void:
+	_touch_block_held = is_held
+
+
+func can_block() -> bool:
+	return player_class == "tank"
+
+
+func is_blocking() -> bool:
+	return _is_blocking and can_block() and is_alive
+
+
+func is_guard_broken() -> bool:
+	return _block_guard_break_time > 0.0
+
+
+func get_block_stamina() -> float:
+	return _block_stamina
+
+
+func get_block_max_stamina() -> float:
+	return TANK_BLOCK_MAX_STAMINA
+
+
+func start_block() -> bool:
+	if (
+		not can_block()
+		or not controls_enabled
+		or not is_alive
+		or _is_blocking
+		or _block_guard_break_time > 0.0
+		or _block_stamina < TANK_BLOCK_MIN_STAMINA_TO_RAISE
+		or _dodge_time > 0.0
+		or not _active_skill_id.is_empty()
+	):
+		return false
+	_end_melee_attack()
+	_is_blocking = true
+	_block_perfect_time = TANK_BLOCK_PERFECT_WINDOW
+	_block_regen_delay = TANK_BLOCK_REGEN_DELAY
+	var nearest_threat := _get_auto_aim_target(280.0, false)
+	if nearest_threat != null and _movement_input().length_squared() <= 0.01:
+		var to_threat := nearest_threat.global_position - global_position
+		if to_threat.length_squared() > 0.01:
+			_facing = to_threat.normalized()
+	_update_facing_direction()
+	if absf(_facing.x) > 0.08:
+		_last_horizontal_flip = _facing.x < 0.0
+	_play_action_animation(&"block_start")
+	if _audio_manager != null:
+		_audio_manager.play_sfx("shield_raise")
+	_emit_block_state(true)
+	queue_redraw()
+	return true
+
+
+func stop_block() -> void:
+	if not _is_blocking:
+		return
+	_is_blocking = false
+	_block_perfect_time = 0.0
+	if _action_animation == &"block_start" or _action_animation == &"block_impact":
+		_action_animation = &""
+		_update_sprite_animation()
+	_emit_block_state(true)
+	queue_redraw()
+
+
+func _emit_block_state(force: bool = false) -> void:
+	var guard_broken := _block_guard_break_time > 0.0
+	var state_key := "%s|%d|%s|%s" % [
+		str(_is_blocking),
+		roundi(_block_stamina),
+		str(guard_broken),
+		player_class,
+	]
+	if not force and state_key == _last_emitted_block_state:
+		return
+	_last_emitted_block_state = state_key
+	block_state_changed.emit(_is_blocking, _block_stamina, TANK_BLOCK_MAX_STAMINA, guard_broken)
+	if touch_controls is TouchControls:
+		(touch_controls as TouchControls).set_block_state(
+			_is_blocking,
+			_block_stamina,
+			TANK_BLOCK_MAX_STAMINA,
+			guard_broken,
+			_block_guard_break_time,
+			TANK_BLOCK_GUARD_BREAK_DURATION
+		)
+
+
+func grant_invulnerability_grace(duration: float = 0.55) -> void:
+	if is_alive and duration > 0.0:
+		_invulnerability_time = maxf(_invulnerability_time, duration)
 
 
 func is_ranged_class() -> bool:
@@ -480,6 +642,8 @@ func request_attack() -> void:
 		or float(_weapon_cooldowns.get(weapon.weapon_id, 0.0)) > 0.0
 	):
 		return
+	if _is_blocking:
+		stop_block()
 
 	var atk_range := float(cdef.get("attack_range", weapon.projectile_range if is_ranged_class() else 120.0))
 	var aim_target := _get_auto_aim_target(atk_range, is_ranged_class())
@@ -537,6 +701,8 @@ func activate_skill(skill_index: int) -> bool:
 	var lv := maxi(1, int(_skill_upgrade_levels.get(sid, 0)))
 	if int(_skill_upgrade_levels.get(sid, 0)) <= 0:
 		return false
+	if _is_blocking:
+		stop_block()
 	_end_melee_attack()
 
 	var base_cd := maxf(0.8, float(sdef.get("cooldown", 4.5)))
@@ -594,7 +760,7 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 			var volley_dir := _get_auto_aim_direction(520.0, true)
 			_start_skill_dash(dash_dir, 820.0, 0.24, 0.26)
 			_spawn_class_skill_vfx(sid, global_position + volley_dir * 36.0, volley_dir.angle(), Vector2.ONE * 0.96)
-			_fire_class_volley(volley_dir, maxi(3, count), dmg, 740.0, 480.0, c1, c2, 0.22)
+			_fire_class_volley(volley_dir, maxi(3, count), dmg, 740.0, 480.0, c1, c2, 0.22, _resolve_skill_projectile_style(sid))
 			_audio_manager.play_sfx("skill_phantom_vault")
 		"cleave_arc":
 			_spawn_class_skill_vfx(sid, global_position + aim * 54.0, aim.angle(), Vector2.ONE * (radius / 110.0))
@@ -614,11 +780,11 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 			_audio_manager.play_sfx("skill_ground_impact")
 		"projectile_pierce":
 			_spawn_class_skill_vfx(sid, global_position + aim * 44.0, aim.angle(), Vector2.ONE * 0.95)
-			_fire_class_projectile(aim, dmg, 880.0, 620.0, c2, c1, c1, 1.35, 3 + int(lv / 2))
+			_fire_class_projectile(aim, dmg, 880.0, 620.0, c2, c1, c1, 1.20, 3 + int(lv / 2), _resolve_skill_projectile_style(sid))
 			_audio_manager.play_sfx("skill_shadow_shot")
 		"projectile_volley":
 			_spawn_class_skill_vfx(sid, global_position + aim * 36.0, aim.angle(), Vector2.ONE * 0.92)
-			_fire_class_volley(aim, maxi(3, count + int((lv - 1) / 2)), dmg, 720.0, 500.0, c1, c2, 0.14)
+			_fire_class_volley(aim, maxi(3, count + int((lv - 1) / 2)), dmg, 720.0, 500.0, c1, c2, 0.14, _resolve_skill_projectile_style(sid))
 			_audio_manager.play_sfx("skill_volley")
 		"shield_buff":
 			var shield_frac := float(sdef.get("shield_frac", 0.30)) + float(lv - 1) * 0.04
@@ -665,10 +831,11 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 100.0))
 			_damage_enemies_in_radius(global_position, radius, dmg, stun, 240.0)
 			if count >= 8:
+				var nova_style := _resolve_skill_projectile_style(sid)
 				for k in range(count):
 					var ang := TAU * float(k) / float(count)
 					var dir := Vector2(cos(ang), sin(ang))
-					_fire_class_projectile(dir, maxi(1, roundi(float(dmg) * 0.42)), 640.0, 420.0, c2, c1, c1, 1.05, 1)
+					_fire_class_projectile(dir, maxi(1, roundi(float(dmg) * 0.42)), 640.0, 420.0, c2, c1, c1, 1.05, 1, nova_style)
 			var h_frac := float(sdef.get("heal_frac", 0.0))
 			if h_frac > 0.0:
 				restore_health(roundi(float(max_health) * h_frac))
@@ -755,7 +922,43 @@ func _damage_enemies_in_cone(origin: Vector2, dir: Vector2, radius: float, half_
 				enemy.call("apply_knockback", offset.normalized() if dist > 0.01 else safe_dir, knockback)
 
 
-func _fire_class_projectile(dir: Vector2, dmg: int, speed: float, max_range: float, body_col: Color, glow_col: Color, trail_col: Color, scale_mult: float, pierce: int) -> void:
+func _resolve_skill_projectile_style(sid: String) -> String:
+	match sid:
+		"sw_crimson_wave":
+			return "crimson_wave"
+		"tk_anvil_throw":
+			return "iron_anvil"
+		"mg_arcane_bolt":
+			return "arcane_lance"
+		"mg_prism_fan":
+			return "prism_shard"
+		"mg_astral_cataclysm":
+			return "astral_star"
+		"mk_piercing_bolt":
+			return "piercing_rail"
+		"mk_quick_volley", "mk_phantom_vault":
+			return "ranger_bolt"
+		"mk_shadow_shot":
+			return "shadow_bolt"
+		"mk_venom_salvo":
+			return "venom_dart"
+		"mk_starfall_barrage":
+			return "astral_star"
+		_:
+			match player_class:
+				"mage":
+					return "arcane_orb"
+				"marksman":
+					return "ranger_bolt"
+				"swordsman":
+					return "crimson_wave"
+				"tank":
+					return "iron_anvil"
+				_:
+					return "arcane_orb"
+
+
+func _fire_class_projectile(dir: Vector2, dmg: int, speed: float, max_range: float, body_col: Color, glow_col: Color, trail_col: Color, scale_mult: float, pierce: int, style_id: String = "") -> void:
 	if get_parent() == null:
 		return
 	var proj: CrossbowProjectile = null
@@ -773,15 +976,17 @@ func _fire_class_projectile(dir: Vector2, dmg: int, speed: float, max_range: flo
 	if proj == null:
 		return
 	proj.global_position = global_position + dir * 28.0
-	if proj.has_method("set_tinted_visuals"):
+	if not style_id.is_empty() and proj.has_method("set_projectile_style"):
+		proj.call("set_projectile_style", style_id, scale_mult, trail_col)
+	elif proj.has_method("set_tinted_visuals"):
 		proj.call("set_tinted_visuals", body_col, glow_col, trail_col, scale_mult)
 
 
-func _fire_class_volley(dir: Vector2, bolt_count: int, dmg: int, speed: float, max_range: float, c1: Color, c2: Color, step_angle: float) -> void:
+func _fire_class_volley(dir: Vector2, bolt_count: int, dmg: int, speed: float, max_range: float, c1: Color, c2: Color, step_angle: float, style_id: String = "") -> void:
 	var half := float(bolt_count - 1) * 0.5
 	for i in range(bolt_count):
 		var spread := (float(i) - half) * step_angle
-		_fire_class_projectile(dir.rotated(spread), dmg, speed, max_range, c2, c1, c1, 1.05, 0)
+		_fire_class_projectile(dir.rotated(spread), dmg, speed, max_range, c2, c1, c1, 1.05, 0, style_id)
 
 
 static func _get_additive_vfx_material() -> CanvasItemMaterial:
@@ -839,6 +1044,62 @@ static func _get_class_skill_vfx_frames(sid: String) -> SpriteFrames:
 		atlas.region = Rect2(float(i) * 256.0, 0.0, 256.0, 256.0)
 		sf.add_frame("vfx", atlas)
 	_class_vfx_cache[sid] = sf
+	return sf
+
+
+func _spawn_tank_block_vfx(kind: StringName, world_pos: Vector2, rot: float, vfx_scale: Vector2) -> void:
+	if not is_inside_tree() or get_parent() == null:
+		return
+	var frames := _get_tank_block_vfx_frames(kind)
+	if frames == null:
+		return
+	var fx := AnimatedSprite2D.new()
+	fx.name = "TankBlockVfx_%s" % String(kind)
+	fx.sprite_frames = frames
+	fx.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	fx.global_position = world_pos
+	fx.rotation = rot
+	fx.scale = vfx_scale
+	fx.z_index = 6
+	var bloom := AnimatedSprite2D.new()
+	bloom.name = "AdditiveBloom"
+	bloom.sprite_frames = frames
+	bloom.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bloom.material = _get_additive_vfx_material()
+	bloom.scale = Vector2.ONE * 1.16
+	bloom.modulate = Color(1.0, 1.0, 1.0, 0.58)
+	bloom.z_index = 1
+	fx.add_child(bloom)
+	get_parent().add_child(fx)
+	fx.animation_finished.connect(fx.queue_free)
+	fx.play("vfx")
+	bloom.play("vfx")
+
+
+static func _get_tank_block_vfx_frames(kind: StringName) -> SpriteFrames:
+	if _tank_block_vfx_cache.has(kind):
+		return _tank_block_vfx_cache[kind] as SpriteFrames
+	if not TANK_BLOCK_VFX_SHEETS.has(kind):
+		return null
+	var spec: Dictionary = TANK_BLOCK_VFX_SHEETS[kind] as Dictionary
+	var tex := load(str(spec["path"])) as Texture2D
+	if tex == null:
+		return null
+	var count := int(spec.get("frames", 8))
+	var fw := float(tex.get_width()) / float(maxi(1, count))
+	var fh := float(tex.get_height())
+	var sf := SpriteFrames.new()
+	if sf.has_animation("default"):
+		sf.remove_animation("default")
+	sf.add_animation("vfx")
+	sf.set_animation_speed("vfx", float(spec.get("fps", 24.0)))
+	sf.set_animation_loop("vfx", false)
+	for i in range(count):
+		var atlas := AtlasTexture.new()
+		atlas.atlas = tex
+		atlas.region = Rect2(float(i) * fw, 0.0, fw, fh)
+		sf.add_frame("vfx", atlas)
+	_tank_block_vfx_cache[kind] = sf
 	return sf
 
 
@@ -1114,12 +1375,12 @@ func _fire_skill_projectile(
 	)
 	if projectile != null:
 		projectile.global_position = global_position + _facing * 30.0
-		if player_class == "mage" and projectile.has_method("set_tinted_visuals"):
-			projectile.call("set_tinted_visuals", Color("f2d8ff"), Color("a858ff"), Color("74e8ff"), 1.25)
-		elif player_class == "marksman" and projectile.has_method("set_tinted_visuals"):
-			projectile.call("set_tinted_visuals", Color("d8fff0"), Color("3ce8ad"), Color("58f0c8"), 1.05)
 		if projectile_name == "ShadowShot":
 			projectile.set_shadow_visuals()
+		elif player_class == "mage" and projectile.has_method("set_projectile_style"):
+			projectile.call("set_projectile_style", "arcane_lance", 1.15)
+		elif player_class == "marksman" and projectile.has_method("set_projectile_style"):
+			projectile.call("set_projectile_style", "ranger_bolt", 1.05)
 	_audio_manager.play_sfx("crossbow_fire")
 
 
@@ -1158,6 +1419,10 @@ func _fire_volley_burst() -> void:
 		)
 		if projectile != null:
 			projectile.global_position = spawn_position
+			if player_class == "mage" and projectile.has_method("set_projectile_style"):
+				projectile.call("set_projectile_style", "prism_shard", 0.95)
+			elif player_class == "marksman" and projectile.has_method("set_projectile_style"):
+				projectile.call("set_projectile_style", "ranger_bolt", 0.95)
 	_audio_manager.play_sfx("crossbow_fire")
 
 
@@ -1679,10 +1944,10 @@ func _fire_projectile(weapon: WeaponConfig) -> void:
 	)
 	if projectile != null:
 		projectile.global_position = global_position + _facing * 30.0
-		if player_class == "mage" and projectile.has_method("set_tinted_visuals"):
-			projectile.call("set_tinted_visuals", Color("f2d8ff"), Color("a858ff"), Color("74e8ff"), 1.25)
-		elif player_class == "marksman" and projectile.has_method("set_tinted_visuals"):
-			projectile.call("set_tinted_visuals", Color("d8fff0"), Color("3ce8ad"), Color("58f0c8"), 1.05)
+		if player_class == "mage" and projectile.has_method("set_projectile_style"):
+			projectile.call("set_projectile_style", "arcane_orb", 1.05)
+		elif player_class == "marksman" and projectile.has_method("set_projectile_style"):
+			projectile.call("set_projectile_style", "ranger_bolt", 1.0)
 
 
 func _configure_reload_indicator() -> void:
@@ -1860,6 +2125,8 @@ func _show_impact_effect(effect: Sprite2D, offset: Vector2, sprite_scale: float)
 func request_dodge() -> void:
 	if not controls_enabled or not is_alive or not _active_skill_id.is_empty() or _dodge_cooldown > 0.0:
 		return
+	if _is_blocking:
+		stop_block()
 
 	var direction := _movement_input()
 	if direction.length_squared() < 0.01:
@@ -1886,6 +2153,10 @@ func take_damage(amount: int) -> void:
 	if not is_alive or _invulnerability_time > 0.0 or amount <= 0:
 		return
 
+	if is_blocking():
+		_handle_shield_blocked_hit(amount)
+		return
+
 	var mitigated := maxi(1, roundi(float(amount) * (1.0 - damage_reduction)))
 	if _shield_points > 0:
 		var absorbed := mini(_shield_points, mitigated)
@@ -1900,6 +2171,7 @@ func take_damage(amount: int) -> void:
 	_end_melee_attack()
 	_cancel_skill_animation()
 	health_changed.emit(health, max_health)
+	_spawn_pickup_floating_text("-%d" % mitigated, Color("ff5c72"))
 	_show_damage_effect()
 	queue_redraw()
 	if health == 0:
@@ -1911,6 +2183,82 @@ func take_damage(amount: int) -> void:
 			player_died.emit()
 	else:
 		_play_action_animation(&"hurt")
+
+
+func _handle_shield_blocked_hit(amount: int) -> void:
+	var shield_dir := _facing.normalized() if _facing.length_squared() > 0.01 else Vector2.RIGHT
+	var nearest_attacker := _get_auto_aim_target(220.0, false)
+	if nearest_attacker != null:
+		var to_attacker := nearest_attacker.global_position - global_position
+		if to_attacker.length_squared() > 0.01:
+			shield_dir = to_attacker.normalized()
+			_facing = shield_dir
+			_update_facing_direction()
+			if absf(_facing.x) > 0.08:
+				_last_horizontal_flip = _facing.x < 0.0
+
+	var vfx_origin := global_position + Vector2(0.0, -24.0) + shield_dir * 26.0
+	if _block_perfect_time > 0.0:
+		_block_stamina = minf(TANK_BLOCK_MAX_STAMINA, _block_stamina + TANK_PERFECT_PARRY_STAMINA_REFUND)
+		_block_regen_delay = 0.0
+		_invulnerability_time = maxf(_invulnerability_time, 0.22)
+		_block_impact_flash = 0.28
+		_play_action_animation(&"block_impact")
+		_spawn_tank_block_vfx(&"parry", global_position + Vector2(0.0, -24.0), 0.0, Vector2.ONE * 0.92)
+		_apply_perfect_parry_counter(shield_dir)
+		if _audio_manager != null:
+			_audio_manager.play_sfx("shield_perfect_block")
+		_spawn_pickup_floating_text("PERFECT BLOCK!", Color("fff088"))
+		_trigger_camera_shake(5.5, 0.16)
+		_emit_block_state(true)
+		queue_redraw()
+		return
+
+	var stamina_cost := clampf(14.0 + float(amount) * 1.6, 16.0, 42.0)
+	_block_stamina = maxf(0.0, _block_stamina - stamina_cost)
+	_block_regen_delay = TANK_BLOCK_REGEN_DELAY
+	if _block_stamina <= 0.01:
+		_is_blocking = false
+		_block_perfect_time = 0.0
+		_block_guard_break_time = TANK_BLOCK_GUARD_BREAK_DURATION
+		_invulnerability_time = maxf(_invulnerability_time, 0.28)
+		_spawn_tank_block_vfx(&"guard_break", global_position + Vector2(0.0, -24.0), 0.0, Vector2.ONE * 0.90)
+		if _audio_manager != null:
+			_audio_manager.play_sfx("shield_guard_break")
+		_spawn_pickup_floating_text("GUARD BREAK!", Color("ff6a5c"))
+		_trigger_camera_shake(6.0, 0.20)
+		_play_action_animation(&"hurt")
+	else:
+		_invulnerability_time = maxf(_invulnerability_time, 0.14)
+		_block_impact_flash = 0.22
+		_play_action_animation(&"block_impact")
+		_spawn_tank_block_vfx(&"impact", vfx_origin, shield_dir.angle(), Vector2.ONE * 0.78)
+		if _audio_manager != null:
+			_audio_manager.play_sfx("shield_block")
+		_spawn_pickup_floating_text("BLOCKED!", Color("ffe898"))
+		_trigger_camera_shake(3.2, 0.12)
+	_emit_block_state(true)
+	queue_redraw()
+
+
+func _apply_perfect_parry_counter(fallback_dir: Vector2) -> void:
+	var radius_sq := TANK_PERFECT_PARRY_STUN_RADIUS * TANK_PERFECT_PARRY_STUN_RADIUS
+	for candidate in get_tree().get_nodes_in_group("enemies"):
+		var enemy := candidate as Node2D
+		if enemy == null or not enemy.is_visible_in_tree():
+			continue
+		var hp: Variant = enemy.get("health")
+		if hp == null or int(hp) <= 0:
+			continue
+		if enemy.global_position.distance_squared_to(global_position) > radius_sq:
+			continue
+		if enemy.has_method("apply_stun"):
+			enemy.call("apply_stun", TANK_PERFECT_PARRY_STUN_DURATION)
+		if enemy.has_method("apply_knockback"):
+			var push_dir := enemy.global_position - global_position
+			if push_dir.length_squared() <= 0.01:
+				push_dir = fallback_dir
+			enemy.call("apply_knockback", push_dir.normalized(), TANK_PERFECT_PARRY_KNOCKBACK)
 
 
 func _show_damage_effect() -> void:
@@ -1936,6 +2284,7 @@ func restore_health(amount: int) -> int:
 
 	health += restored_health
 	health_changed.emit(health, max_health)
+	_spawn_pickup_floating_text("+%d HP" % restored_health, Color("72f5b4"))
 	queue_redraw()
 	return restored_health
 
@@ -2043,6 +2392,11 @@ func _physics_process(delta: float) -> void:
 	if _warcry_buff_time > 0.0:
 		_warcry_buff_time = maxf(0.0, _warcry_buff_time - delta)
 		queue_redraw()
+	var buff_tenth := int(ceilf(_warcry_buff_time * 10.0))
+	if _shield_points != _last_emitted_shield or buff_tenth != _last_emitted_buff_tenth:
+		_last_emitted_shield = _shield_points
+		_last_emitted_buff_tenth = buff_tenth
+		combat_status_changed.emit(_shield_points, max_health, _warcry_buff_time)
 	if _locked_target != null and (not is_instance_valid(_locked_target) or int(_locked_target.get("health")) <= 0):
 		set_locked_target(null)
 	for weapon_id in _weapon_cooldowns:
@@ -2072,6 +2426,12 @@ func _physics_process(delta: float) -> void:
 	_dodge_cooldown = maxf(0.0, _dodge_cooldown - delta)
 	_update_dash_cooldown_indicator()
 	_invulnerability_time = maxf(0.0, _invulnerability_time - delta)
+	_block_impact_flash = maxf(0.0, _block_impact_flash - delta)
+	if _block_guard_break_time > 0.0:
+		_block_guard_break_time = maxf(0.0, _block_guard_break_time - delta)
+		if _block_guard_break_time <= 0.0:
+			_block_stamina = maxf(_block_stamina, TANK_BLOCK_MAX_STAMINA * 0.45)
+			_emit_block_state(true)
 	_footstep_time = maxf(0.0, _footstep_time - delta)
 	_slash_time = maxf(0.0, _slash_time - delta)
 	_melee_impact_time = maxf(0.0, _melee_impact_time - delta)
@@ -2112,16 +2472,62 @@ func _physics_process(delta: float) -> void:
 	if movement.length_squared() > 0.01 and _active_skill_id.is_empty():
 		_facing = movement.normalized()
 
-	if Input.is_action_just_pressed("attack"):
-		request_attack()
 	if Input.is_action_just_pressed("dodge"):
-		request_dodge()
+		_buffered_dodge_time = 0.14
 	if Input.is_action_just_pressed("skill_1"):
-		activate_skill(0)
-	if Input.is_action_just_pressed("skill_2"):
-		activate_skill(1)
-	if Input.is_action_just_pressed("skill_3"):
-		activate_skill(2)
+		_buffered_skill_slot = 0
+		_buffered_skill_time = 0.14
+	elif Input.is_action_just_pressed("skill_2"):
+		_buffered_skill_slot = 1
+		_buffered_skill_time = 0.14
+	elif Input.is_action_just_pressed("skill_3"):
+		_buffered_skill_slot = 2
+		_buffered_skill_time = 0.14
+
+	if _buffered_dodge_time > 0.0:
+		_buffered_dodge_time = maxf(0.0, _buffered_dodge_time - delta)
+		if _active_skill_id.is_empty() and _dodge_cooldown <= 0.0:
+			_buffered_dodge_time = 0.0
+			request_dodge()
+
+	if _buffered_skill_time > 0.0 and _buffered_skill_slot >= 0:
+		_buffered_skill_time = maxf(0.0, _buffered_skill_time - delta)
+		if activate_skill(_buffered_skill_slot):
+			_buffered_skill_slot = -1
+			_buffered_skill_time = 0.0
+		elif _buffered_skill_time <= 0.0:
+			_buffered_skill_slot = -1
+
+	if Input.is_action_pressed("attack") or _touch_attack_held:
+		request_attack()
+
+	var block_action_pressed := InputMap.has_action("block") and Input.is_action_pressed("block")
+	var wants_block := can_block() and (block_action_pressed or _touch_block_held)
+	var attacking_now := Input.is_action_pressed("attack") or _touch_attack_held
+	if wants_block and not attacking_now:
+		if not _is_blocking and _block_guard_break_time <= 0.0 and _block_stamina >= TANK_BLOCK_MIN_STAMINA_TO_RAISE:
+			start_block()
+	elif _is_blocking:
+		stop_block()
+
+	if _is_blocking:
+		_block_perfect_time = maxf(0.0, _block_perfect_time - delta)
+		_block_stamina = maxf(0.0, _block_stamina - TANK_BLOCK_HOLD_DRAIN_PER_SEC * delta)
+		_block_regen_delay = TANK_BLOCK_REGEN_DELAY
+		if _block_stamina <= 0.01:
+			stop_block()
+		queue_redraw()
+	elif can_block():
+		_block_perfect_time = 0.0
+		if _block_guard_break_time <= 0.0:
+			if _block_regen_delay > 0.0:
+				_block_regen_delay = maxf(0.0, _block_regen_delay - delta)
+			elif _block_stamina < TANK_BLOCK_MAX_STAMINA:
+				_block_stamina = minf(TANK_BLOCK_MAX_STAMINA, _block_stamina + TANK_BLOCK_REGEN_PER_SEC * delta)
+				queue_redraw()
+		else:
+			queue_redraw()
+	_emit_block_state(false)
 
 	var speed_boost := 1.25 if _warcry_buff_time > 0.0 else 1.0
 	if _dodge_time > 0.0:
@@ -2140,6 +2546,8 @@ func _physics_process(delta: float) -> void:
 	elif not _active_skill_id.is_empty():
 		var skill_move_factor := 0.45 if _active_skill_id == &"spinning_blade" else 0.18
 		velocity = movement * movement_speed * skill_move_factor * speed_boost
+	elif _is_blocking:
+		velocity = movement * movement_speed * TANK_BLOCK_MOVE_SPEED_MULTIPLIER * speed_boost
 	else:
 		velocity = movement * movement_speed * speed_boost
 
@@ -2155,7 +2563,14 @@ func _physics_process(delta: float) -> void:
 
 
 func _movement_input() -> Vector2:
-	return Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	var keyboard_vector := Input.get_vector("move_left", "move_right", "move_up", "move_down")
+	if touch_controls is TouchControls:
+		var controls := touch_controls as TouchControls
+		controls.set_keyboard_movement(keyboard_vector)
+		var joystick_vector := controls.get_movement_vector()
+		if joystick_vector.length_squared() > 0.0025:
+			return joystick_vector
+	return keyboard_vector
 
 
 func _update_facing_pose(_delta: float) -> void:
@@ -2483,10 +2898,17 @@ func _play_action_animation(animation: StringName) -> bool:
 func _update_sprite_animation() -> void:
 	if not _active_skill_id.is_empty() or _action_animation != &"":
 		return
-	var next_animation: StringName = &"walk" if velocity.length_squared() > 0.01 else &"idle"
+	var is_moving := velocity.length_squared() > 0.01
+	var next_animation: StringName = &"walk" if is_moving else &"idle"
+	if _is_blocking and _uses_custom_class_rig() and _animated_sprite.sprite_frames != null:
+		var block_anim: StringName = &"block_walk" if is_moving else &"block_hold"
+		if _animated_sprite.sprite_frames.has_animation(block_anim):
+			next_animation = block_anim
 	var animation_speed := (
 		clampf(velocity.length() / maxf(movement_speed, 1.0), 0.55, 1.35)
 		if next_animation == &"walk"
+		else clampf(velocity.length() / maxf(movement_speed * TANK_BLOCK_MOVE_SPEED_MULTIPLIER, 1.0), 0.65, 1.25)
+		if next_animation == &"block_walk"
 		else 1.0
 	)
 	if _uses_custom_class_rig():
@@ -2519,6 +2941,56 @@ func _on_sprite_animation_finished() -> void:
 
 func _draw() -> void:
 	draw_circle(Vector2(0, 7), 22, Color(0.008, 0.016, 0.022, 0.48))
+	if can_block() and is_alive:
+		if _is_blocking:
+			var guard_angle := _facing.angle()
+			var perfect_glow := _block_perfect_time > 0.0
+			var impact_boost := clampf(_block_impact_flash / 0.25, 0.0, 1.0)
+			var pulse := 0.80 + 0.20 * sin(_weapon_pose_time * 9.0)
+			var arc_radius := 38.0 + impact_boost * 6.0
+			var outer_col := (
+				Color(1.0, 0.96, 0.68, 0.92)
+				if perfect_glow
+				else Color(0.98, 0.76, 0.28, (0.68 + impact_boost * 0.30) * pulse)
+			)
+			var inner_col := (
+				Color(1.0, 0.98, 0.85, 0.30)
+				if perfect_glow
+				else Color(1.0, 0.82, 0.36, 0.16 + impact_boost * 0.18)
+			)
+			draw_circle(Vector2(0.0, -24.0), 34.0, inner_col)
+			draw_arc(
+				Vector2(0.0, -24.0),
+				arc_radius,
+				guard_angle - PI * 0.44,
+				guard_angle + PI * 0.44,
+				28,
+				outer_col,
+				4.5 if (perfect_glow or impact_boost > 0.1) else 3.2,
+				true
+			)
+			draw_arc(
+				Vector2(0.0, -24.0),
+				arc_radius + 5.0,
+				guard_angle - PI * 0.36,
+				guard_angle + PI * 0.36,
+				24,
+				Color(1.0, 0.95, 0.75, (0.55 if perfect_glow else 0.28) * pulse),
+				1.8,
+				true
+			)
+		if _is_blocking or _block_stamina < TANK_BLOCK_MAX_STAMINA - 0.5 or _block_guard_break_time > 0.0:
+			var bar_w := 44.0
+			var bar_h := 5.0
+			var bar_pos := Vector2(-bar_w * 0.5, 16.0)
+			var frac := clampf(_block_stamina / TANK_BLOCK_MAX_STAMINA, 0.0, 1.0)
+			var broken := _block_guard_break_time > 0.0
+			if broken:
+				frac = 1.0 - clampf(_block_guard_break_time / TANK_BLOCK_GUARD_BREAK_DURATION, 0.0, 1.0)
+			draw_rect(Rect2(bar_pos - Vector2(1.0, 1.0), Vector2(bar_w + 2.0, bar_h + 2.0)), Color(0.04, 0.03, 0.05, 0.88), true)
+			var fill_col := Color("ff5c5c") if broken else (Color("fff090") if _block_perfect_time > 0.0 else Color("f2b844"))
+			if frac > 0.01:
+				draw_rect(Rect2(bar_pos, Vector2(bar_w * frac, bar_h)), fill_col, true)
 	if _shield_points > 0:
 		draw_arc(Vector2(0.0, -24.0), 34.0, 0.0, TAU, 36, Color(1.0, 0.86, 0.45, 0.78), 3.0, true)
 		draw_circle(Vector2(0.0, -24.0), 32.0, Color(1.0, 0.86, 0.45, 0.14))

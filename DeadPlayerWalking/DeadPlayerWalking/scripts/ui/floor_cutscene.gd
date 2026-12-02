@@ -16,6 +16,66 @@ const FLOOR_SCENE_TEXTURES := {
 	10: preload("res://ASSETS/FLOOR CUTSCENE ASSETS/Floor 10 — Sanctum of the Hollow Warden.png"),
 }
 
+const VICTORY_FINALE_TEXTURES := [
+	preload("res://ASSETS/FLOOR CUTSCENE ASSETS/Finale 01 — Warden Shattered.png"),
+	preload("res://ASSETS/FLOOR CUTSCENE ASSETS/Finale 02 — Echoes Freed.png"),
+	preload("res://ASSETS/FLOOR CUTSCENE ASSETS/Finale 03 — Dawn Beyond the Abyss.png"),
+]
+
+const VICTORY_FINALE_BEATS := [
+	{
+		"act": "FINALE  ·  FLOOR 10 CONQUERED",
+		"title": "THE HOLLOW WARDEN SHATTERS",
+		"chapter": "THE SANCTUM SEAL BREAKS",
+		"lore": "Blinding light tears through the obsidian throne as the Warden's ancient curse fractures apart.",
+		"accent": Color("ff5c6e"),
+		"tint": Color(0.28, 0.06, 0.08, 0.14),
+		"flash": Color(1.0, 0.88, 0.65, 0.72),
+		"ember_primary": Color("ff6254"),
+		"ember_secondary": Color("ffe08c"),
+		"start_scale": 1.14,
+		"end_scale": 1.03,
+		"start_offset": Vector2(0.0, 10.0),
+		"end_offset": Vector2(0.0, -8.0),
+		"hold": 2.1,
+		"sfx": "boss_descent",
+	},
+	{
+		"act": "FINALE  ·  THE PAST RELEASED",
+		"title": "THE ECHOES REST",
+		"chapter": "EVERY FALLEN RUN LIFTED INTO LIGHT",
+		"lore": "Every previous self you left in the dark dissolves into radiant gold and cyan, rising free at last.",
+		"accent": Color("82e0ff"),
+		"tint": Color(0.06, 0.14, 0.22, 0.12),
+		"flash": Color(0.75, 0.94, 1.0, 0.56),
+		"ember_primary": Color("86e4ff"),
+		"ember_secondary": Color("ffd884"),
+		"start_scale": 1.02,
+		"end_scale": 1.13,
+		"start_offset": Vector2(0.0, 14.0),
+		"end_offset": Vector2(0.0, -14.0),
+		"hold": 2.2,
+		"sfx": "echo",
+	},
+	{
+		"act": "VICTORY  ·  THE CYCLE IS BROKEN",
+		"title": "DAWN BEYOND THE ABYSS",
+		"chapter": "TEN FLOORS CONQUERED",
+		"lore": "You surpassed every echo of who you were — and walked out of the dungeon into morning light.",
+		"accent": Color("ffd46c"),
+		"tint": Color(0.22, 0.12, 0.04, 0.10),
+		"flash": Color(1.0, 0.94, 0.76, 0.62),
+		"ember_primary": Color("ffd46c"),
+		"ember_secondary": Color("ff9e64"),
+		"start_scale": 1.02,
+		"end_scale": 1.12,
+		"start_offset": Vector2(0.0, 8.0),
+		"end_offset": Vector2(0.0, -6.0),
+		"hold": 2.5,
+		"sfx": "victory",
+	},
+]
+
 const FLOOR_CUTSCENES := {
 	2: {
 		"act": "ACT I  ·  UPPER DUNGEON  ·  DEPTH 02 / 10",
@@ -551,11 +611,173 @@ func hide_floor_cutscene() -> void:
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
+func get_victory_finale_textures() -> Array[Texture2D]:
+	var out: Array[Texture2D] = []
+	for tex in VICTORY_FINALE_TEXTURES:
+		out.append(tex as Texture2D)
+	return out
+
+
+func show_victory_finale(player_class_name: String = "") -> void:
+	_kill_active_tweens()
+	_is_playing_cutscene = true
+	_skip_requested = false
+	_skip_unlocked = false
+	_cutscene_elapsed = 0.0
+	_active_floor_number = 10
+	visible = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	apply_layout(get_viewport_rect().size)
+
+	_backdrop.color = Color(0.012, 0.008, 0.018, 0.0)
+	_top_curtain.position.y = -_top_curtain.size.y
+	_bottom_curtain.position.y = _viewport_size.y
+	_depth_track.visible = false
+	_skip_button.visible = true
+	_skip_button.modulate.a = 0.0
+	_skip_button.text = "SKIP  [SPACE]"
+
+	_scene_art.modulate = Color(1.0, 1.0, 1.0, 0.0)
+	_biome_tint.modulate.a = 0.0
+	_atmosphere_overlay.modulate.a = 0.0
+	_top_scrim.modulate.a = 0.0
+	_bottom_scrim.modulate.a = 0.0
+	_ember_layer.modulate.a = 0.0
+	_crest_emblem.modulate.a = 0.0
+	_rule_left.modulate.a = 0.0
+	_rule_right.modulate.a = 0.0
+	_act_label.modulate.a = 0.0
+	_floor_title.modulate.a = 0.0
+	_chapter_title.modulate.a = 0.0
+	_floor_subtitle.modulate.a = 0.0
+	_flash_veil.color = Color(1.0, 0.9, 0.7, 0.0)
+
+	set_process(true)
+
+	# Curtain close-in + backdrop seal
+	var intro := _track_tween().set_parallel(true)
+	intro.tween_property(_backdrop, "color:a", 1.0, 0.30).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+	intro.tween_property(_top_curtain, "position:y", 0.0, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	intro.tween_property(_bottom_curtain, "position:y", _viewport_size.y - _bottom_curtain.size.y, 0.42).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	await intro.finished
+	if not is_inside_tree():
+		return
+
+	_skip_unlocked = true
+	var skip_in := _track_tween()
+	skip_in.tween_property(_skip_button, "modulate:a", 0.92, 0.25)
+
+	var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
+	for beat_index in range(VICTORY_FINALE_BEATS.size()):
+		if _skip_requested or not is_inside_tree():
+			break
+		var beat: Dictionary = VICTORY_FINALE_BEATS[beat_index] as Dictionary
+		var accent: Color = beat["accent"] as Color
+		var flash_col: Color = beat["flash"] as Color
+		var start_scale := float(beat["start_scale"])
+		var end_scale := float(beat["end_scale"])
+		var start_offset: Vector2 = beat["start_offset"] as Vector2
+		var end_offset: Vector2 = beat["end_offset"] as Vector2
+
+		_ember_primary = beat["ember_primary"] as Color
+		_ember_secondary = beat["ember_secondary"] as Color
+		_top_trim.color = accent
+		_bottom_trim.color = accent
+		_rule_left.color = Color(accent.r, accent.g, accent.b, 0.90)
+		_rule_right.color = Color(accent.r, accent.g, accent.b, 0.90)
+		_act_label.add_theme_color_override("font_color", accent)
+		_crest_emblem.modulate = Color(accent.lightened(0.28).r, accent.lightened(0.28).g, accent.lightened(0.28).b, 0.0)
+		_biome_tint.color = beat["tint"] as Color
+
+		_scene_art.texture = VICTORY_FINALE_TEXTURES[beat_index] as Texture2D
+		_scene_art.scale = Vector2.ONE * start_scale
+		_scene_art.position = start_offset
+		_scene_art.modulate = Color(1.0, 1.0, 1.0, 0.0)
+		_atmosphere_overlay.scale = Vector2.ONE * 1.04
+		_atmosphere_overlay.position = Vector2.ZERO
+
+		_act_label.text = str(beat["act"])
+		_floor_title.text = str(beat["title"])
+		var chap_text := str(beat["chapter"])
+		if beat_index == 2 and not player_class_name.is_empty():
+			chap_text = "%s  ·  %s" % [player_class_name.to_upper(), chap_text]
+		_chapter_title.text = chap_text
+		_floor_subtitle.text = str(beat["lore"])
+
+		_crest_emblem.scale = Vector2(0.74, 0.74)
+		_rule_left.scale = Vector2(0.0, 1.0)
+		_rule_right.scale = Vector2(0.0, 1.0)
+		_act_label.modulate.a = 0.0
+		_floor_title.modulate.a = 0.0
+		_chapter_title.modulate.a = 0.0
+		_floor_subtitle.modulate.a = 0.0
+		_flash_veil.color = flash_col
+
+		if audio_manager != null:
+			audio_manager.play_sfx(str(beat.get("sfx", "victory")))
+
+		var beat_hold := float(beat.get("hold", 2.2))
+		var total_motion := beat_hold + 0.9
+
+		# Ken Burns zoom/pan + blinding flash decay + typography reveal
+		var motion := _track_tween().set_parallel(true)
+		motion.tween_property(_scene_art, "modulate:a", 1.0, 0.48).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		motion.tween_property(_scene_art, "scale", Vector2.ONE * end_scale, total_motion).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		motion.tween_property(_scene_art, "position", end_offset, total_motion).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		motion.tween_property(_biome_tint, "modulate:a", 1.0, 0.42)
+		motion.tween_property(_atmosphere_overlay, "modulate:a", 0.56, 0.50)
+		motion.tween_property(_top_scrim, "modulate:a", 0.90, 0.36)
+		motion.tween_property(_bottom_scrim, "modulate:a", 0.94, 0.36)
+		motion.tween_property(_ember_layer, "modulate:a", 1.0, 0.40)
+		motion.tween_property(_flash_veil, "color:a", 0.0, 0.58).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		motion.tween_property(_crest_emblem, "modulate:a", 0.96, 0.36).set_delay(0.18)
+		motion.tween_property(_crest_emblem, "scale", Vector2.ONE, 0.42).set_delay(0.18).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		motion.tween_property(_rule_left, "modulate:a", 1.0, 0.24).set_delay(0.24)
+		motion.tween_property(_rule_left, "scale:x", 1.0, 0.44).set_delay(0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		motion.tween_property(_rule_right, "modulate:a", 1.0, 0.24).set_delay(0.24)
+		motion.tween_property(_rule_right, "scale:x", 1.0, 0.44).set_delay(0.24).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+		motion.tween_property(_act_label, "modulate:a", 1.0, 0.30).set_delay(0.28)
+		motion.tween_property(_floor_title, "modulate:a", 1.0, 0.36).set_delay(0.36)
+		motion.tween_property(_chapter_title, "modulate:a", 1.0, 0.32).set_delay(0.48)
+		motion.tween_property(_floor_subtitle, "modulate:a", 1.0, 0.36).set_delay(0.58)
+
+		var elapsed := 0.0
+		while elapsed < beat_hold and not _skip_requested and is_inside_tree():
+			await get_tree().process_frame
+			elapsed += get_process_delta_time()
+
+		if _skip_requested or not is_inside_tree():
+			break
+
+		# Soft radiant transition out of current beat
+		var fade_out := _track_tween().set_parallel(true)
+		fade_out.tween_property(_scene_art, "modulate:a", 0.0, 0.34).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_IN)
+		fade_out.tween_property(_crest_emblem, "modulate:a", 0.0, 0.22)
+		fade_out.tween_property(_rule_left, "modulate:a", 0.0, 0.22)
+		fade_out.tween_property(_rule_right, "modulate:a", 0.0, 0.22)
+		fade_out.tween_property(_act_label, "modulate:a", 0.0, 0.22)
+		fade_out.tween_property(_floor_title, "modulate:a", 0.0, 0.24)
+		fade_out.tween_property(_chapter_title, "modulate:a", 0.0, 0.22)
+		fade_out.tween_property(_floor_subtitle, "modulate:a", 0.0, 0.22)
+		await fade_out.finished
+
+	if not is_inside_tree():
+		return
+
+	# Clean exit to Victory Run Summary
+	_kill_active_tweens()
+	_is_playing_cutscene = false
+	set_process(false)
+	_depth_track.visible = true
+	visible = false
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+
 func apply_layout(viewport_size: Vector2) -> void:
 	if viewport_size.x <= 0.0 or viewport_size.y <= 0.0:
 		return
 	_viewport_size = viewport_size
-	var s := viewport_size.x / 1280.0
+	var s := minf(viewport_size.x / 1280.0, viewport_size.y / 720.0)
 	var curtain_h := clampf(roundf(viewport_size.y * 0.115), 54.0, 108.0)
 
 	_backdrop.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

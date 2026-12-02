@@ -24,6 +24,11 @@ var _is_collected := false
 var _age := 0.0
 var _drop_velocity := Vector2.ZERO
 var _magnet_speed := 0.0
+var _force_magnet := false
+
+
+func force_magnetize() -> void:
+	_force_magnet = true
 
 
 func _ready() -> void:
@@ -79,15 +84,16 @@ func _physics_process(delta: float) -> void:
 		if parent_room != null:
 			position = parent_room.clamp_point_to_playable_area(position, 34.0)
 
-	# Magnetic glide toward nearby player after drop release settles
-	if _age >= DROP_SETTLE_DELAY and is_instance_valid(target_player) and target_player.is_alive:
+	# Magnetic glide toward nearby player after drop release settles (or room-wide once room is cleared)
+	if (_age >= DROP_SETTLE_DELAY or _force_magnet) and is_instance_valid(target_player) and target_player.is_alive:
 		var to_player := target_player.global_position - global_position
 		var dist := to_player.length()
 		if dist <= COLLECT_DISTANCE:
 			_collect(target_player)
 			return
-		if dist <= MAGNET_RADIUS:
-			_magnet_speed = minf(720.0, maxf(240.0, _magnet_speed + 1250.0 * delta))
+		if _force_magnet or dist <= MAGNET_RADIUS:
+			var max_pull := 940.0 if _force_magnet else 720.0
+			_magnet_speed = minf(max_pull, maxf(300.0 if _force_magnet else 240.0, _magnet_speed + 1500.0 * delta))
 			global_position += to_player.normalized() * _magnet_speed * delta
 
 	if _art != null and _art.animation == "idle":

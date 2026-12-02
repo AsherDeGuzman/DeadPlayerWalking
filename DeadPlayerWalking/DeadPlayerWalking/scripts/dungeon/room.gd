@@ -13,6 +13,8 @@ signal chest_spawned
 signal boss_encounter_started(boss: DungeonBoss)
 signal boss_health_changed(boss_name: String, current: int, maximum: int)
 signal boss_defeated(boss_id: StringName)
+signal echo_revival_started(echo_node: FacilityEnemy, grave_node: Node2D, record: Dictionary)
+signal remaining_enemies_changed(remaining: int, is_cleared: bool)
 
 const ROOM_SIZE := Vector2(1280.0, 720.0)
 const GOLD_SCRAP_SCENE := preload("res://scenes/dungeon/gold_scrap_pickup.tscn")
@@ -85,6 +87,7 @@ static var _summon_portal_frames: SpriteFrames
 var floor_definition: FloorDefinition
 var room_index := 0
 var layout_seed := 0
+var difficulty_id: String = DifficultyCatalog.DEFAULT_DIFFICULTY
 var player: RunnerController
 var enemy_scene: PackedScene
 var previous_self_scene: PackedScene
@@ -106,6 +109,7 @@ var _nav_grid: AStarGrid2D
 var _map_profile: Dictionary = {}
 var _playable_polygon: PackedVector2Array = PackedVector2Array()
 var _is_initialized := false
+var _first_reviving_echo_info: Dictionary = {}
 
 const NAV_CELL_SIZE := 32.0
 const NAV_COLS := 40
@@ -122,7 +126,8 @@ func configure(
 	echo_packed_scene: PackedScene,
 	boss_packed_scene: PackedScene,
 	snapshots: Array[Dictionary],
-	room_layout_seed: int = 0
+	room_layout_seed: int = 0,
+	run_difficulty: String = DifficultyCatalog.DEFAULT_DIFFICULTY
 ) -> void:
 	floor_definition = definition
 	room_index = index
@@ -133,6 +138,7 @@ func configure(
 	echo_records = snapshots.duplicate(true)
 	echo_snapshot = echo_records.back() if not echo_records.is_empty() else {}
 	layout_seed = room_layout_seed
+	difficulty_id = DifficultyCatalog.normalize_difficulty(run_difficulty)
 	if is_inside_tree():
 		_initialize_room()
 
@@ -162,6 +168,25 @@ func _initialize_room() -> void:
 
 func get_remaining_enemy_count() -> int:
 	return _remaining_enemies
+
+
+func get_first_reviving_echo_info() -> Dictionary:
+	return _first_reviving_echo_info
+
+
+func get_active_guidance_target() -> Dictionary:
+	if not _is_cleared:
+		return {}
+	var chest := get_reward_chest()
+	if chest != null and chest.is_spawned() and not chest.is_opened():
+		return {"kind": "chest", "world_pos": chest.global_position, "label": "OPEN CHEST"}
+	var pickup := get_node_or_null("HealingPickup") as HealingPickup
+	if pickup != null and is_instance_valid(pickup) and pickup.visible:
+		return {"kind": "potion", "world_pos": pickup.global_position, "label": "POTION"}
+	var is_final_boss_room := floor_definition != null and floor_definition.boss_id == &"hollow_warden" and room_index == floor_definition.room_count - 1
+	if not is_final_boss_room:
+		return {"kind": "exit", "world_pos": to_global(Vector2(ROOM_SIZE.x * 0.5, EXIT_Y + 34.0)), "label": "EXIT OPEN"}
+	return {}
 
 
 func is_exit_unlocked() -> bool:
@@ -251,7 +276,7 @@ func _spawn_enemies() -> void:
 		used_spawns.append(safe_spawn)
 		enemy.position = safe_spawn
 		enemy.configure_player(player)
-		enemy.configure_for_floor(floor_definition.floor_number)
+		enemy.configure_for_floor(floor_definition.floor_number, 0, difficulty_id)
 		var defeated_callback := _on_enemy_defeated.bind(enemy)
 		if not enemy.defeated.is_connected(defeated_callback):
 			enemy.defeated.connect(defeated_callback)
@@ -291,7 +316,8 @@ func _spawn_boss() -> void:
 		source_snapshot,
 		floor_definition.boss_id == &"hollow_warden",
 		floor_definition.floor_number,
-		floor_definition.boss_id
+		floor_definition.boss_id,
+		difficulty_id
 	)
 	if not boss.health_changed.is_connected(_on_boss_health_changed):
 		boss.health_changed.connect(_on_boss_health_changed)
@@ -340,7 +366,7 @@ func _on_boss_summon_minions(archetype_ids: Array[StringName], origin_world: Vec
 		_enemy_container.add_child(minion)
 		minion.configure_archetype(chosen_archetype)
 		minion.configure_player(player)
-		minion.configure_for_floor(floor_definition.floor_number)
+		minion.configure_for_floor(floor_definition.floor_number, 0, difficulty_id)
 		minion.max_health = maxi(12, roundi(float(minion.max_health) * 0.65))
 		minion.health = minion.max_health
 		minion.call("_update_health_bar")
@@ -398,6 +424,7 @@ func _spawn_summon_portal_vfx(local_pos: Vector2, tint: Color) -> void:
 
 func _spawn_saved_echoes() -> void:
 	_hide_echo_placeholders()
+	_first_reviving_echo_info = {}
 	if previous_self_scene == null:
 		return
 	var occupied_positions: Array[Vector2] = []
@@ -441,6 +468,12 @@ func _spawn_saved_echoes() -> void:
 		grave.scale = Vector2.ONE
 		grave.modulate.a = 1.0
 		grave.visible = true
+		if spawn_slot_index == 1:
+			_first_reviving_echo_info = {
+				"echo": echo,
+				"grave": grave,
+				"record": record.duplicate(true),
+			}
 		var echo_defeated_callback := _on_enemy_defeated.bind(echo)
 		if not echo.defeated.is_connected(echo_defeated_callback):
 			echo.defeated.connect(echo_defeated_callback)
@@ -474,6 +507,18 @@ func _spawn_saved_echoes() -> void:
 		var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
 		if audio_manager != null:
 			audio_manager.play_sfx("echo")
+		if not _first_reviving_echo_info.is_empty():
+			call_deferred(
+				"_emit_echo_revival_started",
+				_first_reviving_echo_info["echo"],
+				_first_reviving_echo_info["grave"],
+				_first_reviving_echo_info["record"]
+			)
+
+
+func _emit_echo_revival_started(echo_node: FacilityEnemy, grave_node: Node2D, record: Dictionary) -> void:
+	if is_instance_valid(echo_node) and is_instance_valid(grave_node):
+		echo_revival_started.emit(echo_node, grave_node, record)
 
 
 func _acquire_echo_slot(slot_index: int) -> Dictionary:
@@ -816,6 +861,7 @@ func _on_enemy_defeated(enemy_type: String, defeated_enemy: Node2D = null) -> vo
 		_spawn_gold_scrap_drops(defeated_enemy.position, enemy_type)
 		_maybe_spawn_soul_drop(defeated_enemy.position, enemy_type)
 	_remaining_enemies = maxi(0, _remaining_enemies - 1)
+	remaining_enemies_changed.emit(_remaining_enemies, _is_cleared)
 	if _remaining_enemies == 0:
 		_unlock_exit()
 
@@ -829,6 +875,8 @@ func _unlock_exit() -> void:
 	if is_instance_valid(_exit_gate):
 		_exit_gate.queue_free()
 	_spawn_room_clear_chest()
+	_magnetize_room_drops()
+	remaining_enemies_changed.emit(0, true)
 	room_cleared.emit(floor_definition.floor_number, room_index + 1)
 	var audio_manager := get_node_or_null("/root/AudioManager") as GameAudioManager
 	if audio_manager != null:
@@ -836,6 +884,15 @@ func _unlock_exit() -> void:
 	queue_redraw()
 	if is_player_at_exit(player):
 		call_deferred("_emit_exit_for_waiting_player")
+
+
+func _magnetize_room_drops() -> void:
+	var drop_parent := get_node_or_null("Drops") as Node2D
+	if drop_parent == null:
+		drop_parent = self
+	for child in drop_parent.get_children():
+		if child.has_method("force_magnetize"):
+			child.call("force_magnetize")
 
 
 func _emit_exit_for_waiting_player() -> void:
