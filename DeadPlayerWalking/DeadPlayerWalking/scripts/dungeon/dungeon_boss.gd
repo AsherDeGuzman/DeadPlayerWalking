@@ -53,6 +53,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"iron_cleave", "name": "IRON CLEAVE", "telegraph": &"sweep", "vfx": "heavy_cleave"},
 			{"id": &"gaolers_leap", "name": "GAOLER'S LEAP", "telegraph": &"circle", "vfx": "shockwave_slam"},
 			{"id": &"call_condemned", "name": "CALL THE CONDEMNED", "telegraph": &"self", "vfx": "summon_portal", "summons": [&"skeleton", &"skeleton"]},
+			{"id": &"executioners_flash", "name": "EXECUTIONER'S FLASH", "telegraph": &"flash_snap", "vfx": "heavy_cleave"},
 		],
 	},
 	&"crypt_marksman": {
@@ -66,6 +67,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"cinder_volley", "name": "CINDER VOLLEY", "telegraph": &"beam", "vfx": "rift_volley"},
 			{"id": &"sniper_lock", "name": "SNIPER LOCK", "telegraph": &"beam", "vfx": "sniper_rail"},
 			{"id": &"ricochet_flares", "name": "RICOCHET FLARES", "telegraph": &"sweep", "vfx": "sniper_rail"},
+			{"id": &"deadeye_snap", "name": "DEADEYE SNAP", "telegraph": &"flash_snap", "vfx": "sniper_rail"},
 		],
 	},
 	&"bone_cantor": {
@@ -79,6 +81,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"soul_lances", "name": "SOUL LANCES", "telegraph": &"beam", "vfx": "rift_volley"},
 			{"id": &"grave_eruption", "name": "GRAVE ERUPTION", "telegraph": &"circle", "vfx": "necro_eruption"},
 			{"id": &"requiem_ring", "name": "REQUIEM RING", "telegraph": &"self", "vfx": "necro_eruption"},
+			{"id": &"soul_sever", "name": "SOUL SEVER", "telegraph": &"flash_snap", "vfx": "necro_eruption"},
 		],
 	},
 	&"iron_juggernaut": {
@@ -92,6 +95,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"forge_charge", "name": "FORGE CHARGE", "telegraph": &"charge", "vfx": "armored_charge"},
 			{"id": &"portcullis_slam", "name": "PORTCULLIS SLAM", "telegraph": &"self", "vfx": "shockwave_slam"},
 			{"id": &"iron_whirlwind", "name": "IRON WHIRLWIND", "telegraph": &"sweep", "vfx": "heavy_cleave"},
+			{"id": &"crushing_flash", "name": "CRUSHING FLASH", "telegraph": &"flash_snap", "vfx": "shockwave_slam"},
 		],
 	},
 	&"frost_matriarch": {
@@ -105,6 +109,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"glacial_shards", "name": "GLACIAL SHARDS", "telegraph": &"self", "vfx": "frost_nova"},
 			{"id": &"abyssal_rime", "name": "ABYSSAL RIME", "telegraph": &"circle", "vfx": "frost_nova"},
 			{"id": &"cryo_tempest", "name": "CRYO TEMPEST", "telegraph": &"circle", "vfx": "frost_nova"},
+			{"id": &"flash_freeze_snap", "name": "FLASH FREEZE", "telegraph": &"flash_snap", "vfx": "frost_nova"},
 		],
 	},
 	&"plague_harvester": {
@@ -118,6 +123,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"venom_barrage", "name": "VENOM BARRAGE", "telegraph": &"beam", "vfx": "rift_volley"},
 			{"id": &"miasma_pool", "name": "MIASMA POOL", "telegraph": &"circle", "vfx": "venom_pool"},
 			{"id": &"acid_flank", "name": "ACID FLANK", "telegraph": &"charge", "vfx": "venom_pool"},
+			{"id": &"blight_ambush", "name": "BLIGHT AMBUSH", "telegraph": &"flash_snap", "vfx": "venom_pool"},
 		],
 	},
 	&"crimson_archon": {
@@ -131,6 +137,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"rift_meteors", "name": "RIFT METEORS", "telegraph": &"circle", "vfx": "crimson_meteor"},
 			{"id": &"blood_spiral", "name": "BLOOD SPIRAL", "telegraph": &"self", "vfx": "enrage_nova"},
 			{"id": &"solar_cataclysm", "name": "SOLAR CATACLYSM", "telegraph": &"beam", "vfx": "crimson_meteor"},
+			{"id": &"crimson_verdict", "name": "CRIMSON VERDICT", "telegraph": &"flash_snap", "vfx": "crimson_meteor"},
 		],
 	},
 	&"grave_hunter": {
@@ -144,6 +151,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"phantom_fan", "name": "PHANTOM FAN", "telegraph": &"beam", "vfx": "rift_volley"},
 			{"id": &"execution_shot", "name": "EXECUTION SHOT", "telegraph": &"beam", "vfx": "sniper_rail"},
 			{"id": &"mirror_step", "name": "MIRROR STEP", "telegraph": &"self", "vfx": "phantom_blink"},
+			{"id": &"phantom_sever", "name": "PHANTOM SEVER", "telegraph": &"flash_snap", "vfx": "phantom_blink"},
 		],
 	},
 	&"chain_warden": {
@@ -157,6 +165,7 @@ const MINI_BOSS_CATALOG := {
 			{"id": &"chain_whirl", "name": "CHAIN WHIRL", "telegraph": &"sweep", "vfx": "heavy_cleave"},
 			{"id": &"abyssal_hook_leap", "name": "ABYSSAL HOOK-LEAP", "telegraph": &"circle", "vfx": "shockwave_slam"},
 			{"id": &"hellchain_stampede", "name": "HELLCHAIN STAMPEDE", "telegraph": &"charge", "vfx": "armored_charge"},
+			{"id": &"chain_judgment", "name": "CHAIN JUDGMENT", "telegraph": &"flash_snap", "vfx": "heavy_cleave"},
 		],
 	},
 }
@@ -165,14 +174,22 @@ const TELEGRAPH_BEAM_REGION := Rect2(780.0, 174.0, 710.0, 170.0)
 const TELEGRAPH_CIRCLE_REGION := Rect2(140.0, 0.0, 520.0, 510.0)
 const TELEGRAPH_FAN_REGION := Rect2(80.0, 520.0, 680.0, 480.0)
 const TELEGRAPH_BURST_REGION := Rect2(970.0, 520.0, 420.0, 480.0)
-const BOSS_SKILL_IDS: Array[StringName] = [&"rift_volley", &"sigil_burst", &"sanguine_sweep", &"abyssal_charge"]
-const BOSS_SKILL_NAMES := ["RIFT VOLLEY", "SIGIL BURST", "SANGUINE SWEEP", "ABYSSAL CHARGE"]
+const BOSS_SKILL_IDS: Array[StringName] = [&"rift_volley", &"sigil_burst", &"sanguine_sweep", &"abyssal_charge", &"abyssal_judgment"]
+const BOSS_SKILL_NAMES := ["RIFT VOLLEY", "SIGIL BURST", "SANGUINE SWEEP", "ABYSSAL CHARGE", "ABYSSAL JUDGMENT"]
+const PREVIOUS_SELF_SKILL_IDS: Array[StringName] = [&"rift_volley", &"sigil_burst", &"sanguine_sweep", &"abyssal_judgment"]
 const SWEEP_RANGE := 370.0
 const SWEEP_HALF_ANGLE := 0.92
 const SIGIL_BURST_RADIUS := 108.0
 const ABYSSAL_CHARGE_SPEED := 760.0
 const ABYSSAL_CHARGE_DURATION := 0.30
 const ABYSSAL_CHARGE_CLEAVE_RADIUS := 138.0
+const FLASH_STRIKE_WINDUP := 0.56
+const FLASH_STRIKE_FINAL_WINDUP := 0.50
+const FLASH_STRIKE_ENRAGED_WINDUP := 0.44
+const FLASH_STRIKE_LOCK_WINDOW := 0.16
+const FLASH_STRIKE_RADIUS := 178.0
+const FLASH_STRIKE_DAMAGE_MULT := 1.35
+const FLASH_AFTERGLOW_DURATION := 0.28
 const FINAL_BOSS_MAX_HEALTH := 2400
 const FINAL_BOSS_ATTACK_DAMAGE := 42
 const MINI_BOSS_BASE_HEALTH := 260
@@ -270,6 +287,11 @@ var _active_skill_index := 0
 var _next_skill_index := 0
 var _active_skill_id: StringName = &""
 var _active_skill_name := ""
+var _active_skill_is_flash_strike := false
+var _flash_strike_locked := false
+var _flash_afterglow_time := 0.0
+var _flash_origin_pos := Vector2.ZERO
+var _flash_impact_pos := Vector2.ZERO
 
 
 func _ready() -> void:
@@ -427,6 +449,11 @@ func configure(
 	_active_skill_index = 0
 	_active_skill_id = &""
 	_active_skill_name = ""
+	_active_skill_is_flash_strike = false
+	_flash_strike_locked = false
+	_flash_afterglow_time = 0.0
+	_flash_origin_pos = Vector2.ZERO
+	_flash_impact_pos = Vector2.ZERO
 	collision_layer = 2
 	var collision_node := get_node_or_null("CollisionShape2D") as CollisionShape2D
 	var body_shape := collision_node.shape as CircleShape2D if collision_node != null else null
@@ -458,7 +485,9 @@ func get_skill_ids() -> Array[StringName]:
 		for skill_def in _mini_boss_config.get("skills", []):
 			ids.append((skill_def as Dictionary)["id"] as StringName)
 		return ids
-	return BOSS_SKILL_IDS.duplicate()
+	if is_final_boss:
+		return BOSS_SKILL_IDS.duplicate()
+	return PREVIOUS_SELF_SKILL_IDS.duplicate()
 
 
 func get_skill_display_names() -> Array[String]:
@@ -468,9 +497,36 @@ func get_skill_display_names() -> Array[String]:
 			names.append(str((skill_def as Dictionary)["name"]))
 		return names
 	var out: Array[String] = []
-	for s in BOSS_SKILL_NAMES:
-		out.append(s)
+	for sid in get_skill_ids():
+		var idx := BOSS_SKILL_IDS.find(sid)
+		if idx >= 0 and idx < BOSS_SKILL_NAMES.size():
+			out.append(BOSS_SKILL_NAMES[idx])
 	return out
+
+
+func get_flash_strike_skill_id() -> StringName:
+	if is_mini_boss:
+		for skill_def in _mini_boss_config.get("skills", []):
+			var def_dict := skill_def as Dictionary
+			if (def_dict.get("telegraph", &"") as StringName) == &"flash_snap":
+				return def_dict["id"] as StringName
+		return &""
+	return &"abyssal_judgment"
+
+
+func is_flash_strike_skill(skill_id: StringName) -> bool:
+	if skill_id == &"abyssal_judgment":
+		return true
+	if is_mini_boss:
+		for skill_def in _mini_boss_config.get("skills", []):
+			var def_dict := skill_def as Dictionary
+			if (def_dict["id"] as StringName) == skill_id:
+				return (def_dict.get("telegraph", &"") as StringName) == &"flash_snap"
+	return false
+
+
+func is_in_dodge_window() -> bool:
+	return is_attack_telegraphed() and _active_skill_is_flash_strike and _windup_time <= FLASH_STRIKE_LOCK_WINDOW
 
 
 func start_encounter() -> void:
@@ -486,35 +542,52 @@ func begin_attack_telegraph(skill_id: StringName = &"") -> void:
 	if is_mini_boss:
 		_begin_mini_boss_telegraph(skill_id)
 		return
-	var skill_pool_size := BOSS_SKILL_IDS.size() if is_final_boss else 3
+	var pool: Array[StringName] = BOSS_SKILL_IDS if is_final_boss else PREVIOUS_SELF_SKILL_IDS
+	var pool_size := pool.size()
+	var chosen_id: StringName
 	if skill_id == &"":
-		_active_skill_index = _next_skill_index % skill_pool_size
-		_next_skill_index = (_active_skill_index + 1) % skill_pool_size
+		var pool_idx := _next_skill_index % pool_size
+		chosen_id = pool[pool_idx]
+		_next_skill_index = (pool_idx + 1) % pool_size
 	else:
-		_active_skill_index = BOSS_SKILL_IDS.find(skill_id)
-		if _active_skill_index < 0:
+		var pool_idx := pool.find(skill_id)
+		if pool_idx < 0 and BOSS_SKILL_IDS.find(skill_id) < 0:
 			push_error("Unknown boss skill requested: %s" % skill_id)
 			return
-		_next_skill_index = (_active_skill_index + 1) % skill_pool_size
-	_active_skill_id = BOSS_SKILL_IDS[_active_skill_index]
+		chosen_id = skill_id
+		_next_skill_index = ((pool_idx if pool_idx >= 0 else 0) + 1) % pool_size
+	_active_skill_index = BOSS_SKILL_IDS.find(chosen_id)
+	_active_skill_id = chosen_id
 	_active_skill_name = BOSS_SKILL_NAMES[_active_skill_index]
-	_windup_duration = (0.62 if _is_enraged else 0.78) if is_final_boss else 0.92
-	if _active_skill_index == 1:
-		_windup_duration += 0.12
-	elif _active_skill_index == 2:
-		_windup_duration += 0.08
-	elif _active_skill_index == 3:
-		_windup_duration += 0.06
+	_active_skill_is_flash_strike = _active_skill_id == &"abyssal_judgment"
+	_flash_strike_locked = false
+	if _active_skill_is_flash_strike:
+		_windup_duration = (
+			(FLASH_STRIKE_ENRAGED_WINDUP if _is_enraged else FLASH_STRIKE_FINAL_WINDUP)
+			if is_final_boss
+			else FLASH_STRIKE_WINDUP
+		)
+	else:
+		_windup_duration = (0.62 if _is_enraged else 0.78) if is_final_boss else 0.92
+		if _active_skill_index == 1:
+			_windup_duration += 0.12
+		elif _active_skill_index == 2:
+			_windup_duration += 0.08
+		elif _active_skill_index == 3:
+			_windup_duration += 0.06
 	_windup_time = _windup_duration
 	_skill_effect_time = 0.0
 	_hurt_anim_time = 0.0
-	_skill_target_position = target.global_position if is_instance_valid(target) else global_position
+	_skill_target_position = _clamp_world_position_to_room(target.global_position) if is_instance_valid(target) else global_position
 	var target_offset := _skill_target_position - global_position
-	_attack_distance = minf(target_offset.length(), 640.0)
+	_attack_distance = minf(target_offset.length(), 720.0 if _active_skill_is_flash_strike else 640.0)
 	_attack_direction = target_offset.normalized() if target_offset.length_squared() > 0.01 else _facing
 	_facing = _attack_direction
 	_play_skill_cast_animation(_active_skill_index)
-	_audio_manager.play_sfx("boss_attack")
+	if _audio_manager != null:
+		if _active_skill_is_flash_strike:
+			_audio_manager.play_sfx("hazard")
+		_audio_manager.play_sfx("boss_attack")
 	_update_attack_telegraph()
 	queue_redraw()
 
@@ -539,19 +612,27 @@ func _begin_mini_boss_telegraph(requested_skill_id: StringName) -> void:
 	_active_skill_id = skill_def["id"] as StringName
 	_active_skill_name = str(skill_def["name"])
 	var telegraph_kind: StringName = skill_def.get("telegraph", &"beam")
-	_windup_duration = 0.88 if telegraph_kind in [&"circle", &"charge", &"self"] else 0.76
-	if _active_skill_id in [&"sniper_lock", &"execution_shot"]:
-		_windup_duration = 0.92
+	_active_skill_is_flash_strike = telegraph_kind == &"flash_snap"
+	_flash_strike_locked = false
+	if _active_skill_is_flash_strike:
+		_windup_duration = FLASH_STRIKE_WINDUP
+	else:
+		_windup_duration = 0.88 if telegraph_kind in [&"circle", &"charge", &"self"] else 0.76
+		if _active_skill_id in [&"sniper_lock", &"execution_shot"]:
+			_windup_duration = 0.92
 	_windup_time = _windup_duration
 	_skill_effect_time = 0.0
 	_hurt_anim_time = 0.0
-	_skill_target_position = target.global_position if is_instance_valid(target) else global_position
+	_skill_target_position = _clamp_world_position_to_room(target.global_position) if is_instance_valid(target) else global_position
 	var target_offset := _skill_target_position - global_position
-	_attack_distance = minf(target_offset.length(), 660.0)
+	_attack_distance = minf(target_offset.length(), 720.0 if _active_skill_is_flash_strike else 660.0)
 	_attack_direction = target_offset.normalized() if target_offset.length_squared() > 0.01 else _facing
 	_facing = _attack_direction
 	_play_animation("attack")
-	_audio_manager.play_sfx("boss_attack")
+	if _audio_manager != null:
+		if _active_skill_is_flash_strike:
+			_audio_manager.play_sfx("hazard")
+		_audio_manager.play_sfx("boss_attack")
 	_update_attack_telegraph()
 	queue_redraw()
 
@@ -562,6 +643,8 @@ func _play_skill_cast_animation(skill_index: int) -> void:
 		var candidate := str(BOSS_SKILL_IDS[skill_index])
 		if _animation_sprite.sprite_frames.has_animation(candidate):
 			anim_name = candidate
+		elif candidate == "abyssal_judgment" and _animation_sprite.sprite_frames.has_animation("abyssal_charge"):
+			anim_name = "abyssal_charge"
 	_play_animation(anim_name)
 
 
@@ -589,6 +672,9 @@ func take_damage(amount: int) -> void:
 		_windup_time = 0.0
 		_charge_time = 0.0
 		_leap_time = 0.0
+		_active_skill_is_flash_strike = false
+		_flash_strike_locked = false
+		_flash_afterglow_time = 0.0
 		if is_instance_valid(_animation_sprite):
 			_animation_sprite.position = _base_anim_offset
 		collision_layer = 0
@@ -661,9 +747,13 @@ func _physics_process(delta: float) -> void:
 		_target_telegraph.modulate.a = _skill_effect_time / 0.3
 		if _skill_effect_time <= 0.0 and _windup_time <= 0.0:
 			_target_telegraph.visible = false
+	if _flash_afterglow_time > 0.0:
+		_flash_afterglow_time = maxf(0.0, _flash_afterglow_time - delta)
 	if target == null or not is_instance_valid(target) or not target.is_alive:
 		velocity = Vector2.ZERO
 		move_and_slide()
+		_active_skill_is_flash_strike = false
+		_flash_strike_locked = false
 		_hide_skill_telegraphs()
 		return
 
@@ -729,6 +819,24 @@ func _physics_process(delta: float) -> void:
 	if _attack_cooldown <= 0.0 and _windup_time <= 0.0 and distance <= 680.0:
 		begin_attack_telegraph()
 	if _windup_time > 0.0:
+		if _active_skill_is_flash_strike and is_instance_valid(target):
+			if _windup_time > FLASH_STRIKE_LOCK_WINDOW:
+				_skill_target_position = _clamp_world_position_to_room(target.global_position)
+				var track_offset := _skill_target_position - global_position
+				_attack_distance = minf(track_offset.length(), 720.0)
+				if track_offset.length_squared() > 0.01:
+					_attack_direction = track_offset.normalized()
+					_facing = _attack_direction
+			elif not _flash_strike_locked:
+				_flash_strike_locked = true
+				_skill_target_position = _clamp_world_position_to_room(target.global_position)
+				var snap_offset := _skill_target_position - global_position
+				_attack_distance = minf(snap_offset.length(), 720.0)
+				if snap_offset.length_squared() > 0.01:
+					_attack_direction = snap_offset.normalized()
+					_facing = _attack_direction
+				if _audio_manager != null:
+					_audio_manager.play_sfx("skill_quick_draw")
 		_update_attack_telegraph()
 		_windup_time = maxf(0.0, _windup_time - delta)
 		if _windup_time <= 0.0:
@@ -751,10 +859,12 @@ func _update_attack_telegraph() -> void:
 			_hide_skill_telegraphs()
 			return
 		var telegraph_kind: StringName = (skills[_active_skill_index] as Dictionary).get("telegraph", &"beam")
-		_telegraph_sprite.visible = telegraph_kind in [&"beam", &"charge"]
-		_target_telegraph.visible = telegraph_kind in [&"circle", &"self"]
+		_telegraph_sprite.visible = telegraph_kind in [&"beam", &"charge", &"flash_snap"]
+		_target_telegraph.visible = telegraph_kind in [&"circle", &"self", &"flash_snap"]
 		_sweep_telegraph.visible = telegraph_kind == &"sweep"
 		match telegraph_kind:
+			&"flash_snap":
+				_update_flash_strike_telegraph(progress, pulse)
 			&"beam":
 				var beam_len := maxf(_attack_distance, 260.0)
 				_telegraph_sprite.position = _attack_direction * beam_len * 0.5
@@ -787,8 +897,8 @@ func _update_attack_telegraph() -> void:
 		_update_animated_indicator(telegraph_kind, progress)
 		return
 
-	_telegraph_sprite.visible = _active_skill_index == 0 or _active_skill_index == 3
-	_target_telegraph.visible = _active_skill_index == 1
+	_telegraph_sprite.visible = _active_skill_index == 0 or _active_skill_index == 3 or _active_skill_index == 4
+	_target_telegraph.visible = _active_skill_index == 1 or _active_skill_index == 4
 	_sweep_telegraph.visible = _active_skill_index == 2
 	match _active_skill_index:
 		0:
@@ -819,6 +929,34 @@ func _update_attack_telegraph() -> void:
 			_telegraph_sprite.scale.y = 0.52 + progress * 0.18 + pulse * 0.08
 			_telegraph_sprite.modulate = Color(1.0, 0.26, 0.42, 0.66 + progress * 0.26 + pulse * 0.08)
 			_update_animated_indicator(&"charge", progress)
+		4:
+			_update_flash_strike_telegraph(progress, pulse)
+			_update_animated_indicator(&"flash_snap", progress)
+
+
+func _update_flash_strike_telegraph(progress: float, pulse: float) -> void:
+	var in_lock := _flash_strike_locked or _windup_time <= FLASH_STRIKE_LOCK_WINDOW
+	var to_target := _skill_target_position - global_position
+	var dist := maxf(to_target.length(), 48.0)
+	var dir := to_target.normalized() if to_target.length_squared() > 0.01 else _attack_direction
+	_telegraph_sprite.position = dir * dist * 0.5
+	_telegraph_sprite.rotation = dir.angle()
+	_telegraph_sprite.scale.x = dist / TELEGRAPH_BEAM_REGION.size.x
+	_telegraph_sprite.scale.y = (0.28 + pulse * 0.08) if in_lock else (0.14 + progress * 0.08)
+	_telegraph_sprite.modulate = (
+		Color(1.0, 0.96, 0.72, 0.94)
+		if in_lock
+		else Color(1.0, 0.32, 0.36, 0.62 + progress * 0.26)
+	)
+	_target_telegraph.texture = _circle_telegraph_texture
+	_target_telegraph.global_position = _skill_target_position
+	var ring_scale := (FLASH_STRIKE_RADIUS * 2.0) / TELEGRAPH_CIRCLE_REGION.size.x
+	_target_telegraph.scale = Vector2.ONE * (ring_scale * (1.03 if in_lock else (1.08 - progress * 0.06)))
+	_target_telegraph.modulate = (
+		Color(1.0, 0.94, 0.66, 0.94)
+		if in_lock
+		else Color(1.0, 0.24, 0.32, 0.66 + progress * 0.26 + pulse * 0.06)
+	)
 
 
 func _update_animated_indicator(telegraph_kind: StringName, progress: float) -> void:
@@ -828,6 +966,14 @@ func _update_animated_indicator(telegraph_kind: StringName, progress: float) -> 
 	_animated_telegraph.visible = true
 	_animated_telegraph.modulate = Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.85)
 	match telegraph_kind:
+		&"flash_snap":
+			var in_lock := _flash_strike_locked or _windup_time <= FLASH_STRIKE_LOCK_WINDOW
+			_animated_telegraph.animation = "circle"
+			_animated_telegraph.frame = frame_idx
+			_animated_telegraph.global_position = _skill_target_position
+			_animated_telegraph.rotation = 0.0
+			_animated_telegraph.scale = Vector2.ONE * 1.48
+			_animated_telegraph.modulate = Color(1.0, 0.95, 0.68, 0.96) if in_lock else Color(1.0, 0.28, 0.36, 0.90)
 		&"circle":
 			_animated_telegraph.animation = "circle"
 			_animated_telegraph.frame = frame_idx
@@ -857,6 +1003,9 @@ func _update_animated_indicator(telegraph_kind: StringName, progress: float) -> 
 
 func _fire_attack() -> void:
 	_hide_skill_telegraphs()
+	var fired_flash := _active_skill_is_flash_strike
+	_active_skill_is_flash_strike = false
+	_flash_strike_locked = false
 	if is_mini_boss:
 		_fire_mini_boss_skill(_active_skill_id)
 		return
@@ -869,6 +1018,11 @@ func _fire_attack() -> void:
 			_fire_sanguine_sweep()
 		3:
 			_fire_abyssal_charge()
+		4:
+			_fire_abyssal_judgment()
+		_:
+			if fired_flash:
+				_fire_abyssal_judgment()
 
 
 func _fire_mini_boss_skill(skill_id: StringName) -> void:
@@ -880,6 +1034,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 			_begin_boss_leap(_skill_target_position, "shockwave_slam", 1.25, 128.0)
 		&"call_condemned":
 			_execute_summon_skill([&"skeleton", &"skeleton"], "summon_portal", false)
+		&"executioners_flash":
+			_execute_flash_strike("heavy_cleave", true, FLASH_STRIKE_DAMAGE_MULT)
 
 		# Floor 2: WATCHMAN VEYR (Ranged)
 		&"cinder_volley":
@@ -889,6 +1045,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 		&"ricochet_flares":
 			_execute_evasive_vault(-_attack_direction, 128.0)
 			_execute_projectile_spread([-0.48, -0.24, 0.0, 0.24, 0.48], 560.0, 680.0, 0.92, 1, "sniper_rail")
+		&"deadeye_snap":
+			_execute_flash_strike("sniper_rail", false, FLASH_STRIKE_DAMAGE_MULT)
 
 		# Floor 3: THE BONE CANTOR (Mage)
 		&"soul_lances":
@@ -898,6 +1056,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 		&"requiem_ring":
 			_execute_self_nova("necro_eruption", 178.0, 1.1)
 			_execute_radial_projectile_nova(10, 410.0, 620.0, 0.88, "necro_eruption")
+		&"soul_sever":
+			_execute_flash_strike("necro_eruption", false, FLASH_STRIKE_DAMAGE_MULT)
 
 		# Floor 4: GATEKEEPER KARN (Melee)
 		&"forge_charge":
@@ -911,6 +1071,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 		&"iron_whirlwind":
 			_execute_cone_cleave("heavy_cleave", 340.0, 1.25, 1.25, _accent_color)
 			_execute_radial_projectile_nova(6, 460.0, 560.0, 0.85, "shockwave_slam")
+		&"crushing_flash":
+			_execute_flash_strike("shockwave_slam", true, FLASH_STRIKE_DAMAGE_MULT)
 
 		# Floor 1: LADY VESPERS (Mage)
 		&"glacial_shards":
@@ -920,6 +1082,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 		&"cryo_tempest":
 			_execute_ground_eruption(_skill_target_position, "frost_nova", 118.0, 1.15, 2)
 			_execute_arena_blink("phantom_blink")
+		&"flash_freeze_snap":
+			_execute_flash_strike("frost_nova", false, FLASH_STRIKE_DAMAGE_MULT)
 
 		# Floor 6: THE DREDGE STALKER (Ranged)
 		&"venom_barrage":
@@ -930,6 +1094,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 			_execute_evasive_vault(_attack_direction.orthogonal(), 155.0)
 			_execute_self_nova("venom_pool", 168.0, 1.05)
 			_execute_radial_projectile_nova(6, 460.0, 600.0, 0.88, "venom_pool")
+		&"blight_ambush":
+			_execute_flash_strike("venom_pool", false, FLASH_STRIKE_DAMAGE_MULT)
 
 		# Floor 7: ARCHON MALAKOR (Mage)
 		&"rift_meteors":
@@ -940,6 +1106,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 			_execute_sniper_rail_shot(820.0, 740.0, 1.35, 2)
 			var mid_lane := _clamp_world_position_to_room(global_position + _attack_direction * 195.0)
 			_execute_ground_eruption(mid_lane, "crimson_meteor", 118.0, 1.2, 2)
+		&"crimson_verdict":
+			_execute_flash_strike("crimson_meteor", false, FLASH_STRIKE_DAMAGE_MULT + 0.05)
 
 		# Floor 8: THE GRAVE HUNTRESS (Ranged)
 		&"phantom_fan":
@@ -955,6 +1123,8 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 				if re_aim.length_squared() > 0.01:
 					_attack_direction = re_aim.normalized()
 			_execute_projectile_spread([-0.12, 0.12], 780.0, 720.0, 1.15, 2, "sniper_rail")
+		&"phantom_sever":
+			_execute_flash_strike("phantom_blink", true, FLASH_STRIKE_DAMAGE_MULT + 0.05)
 
 		# Floor 9: WARDEN OF CHAINS (Melee)
 		&"chain_whirl":
@@ -968,8 +1138,49 @@ func _fire_mini_boss_skill(skill_id: StringName) -> void:
 			_execute_radial_projectile_nova(8, 490.0, 600.0, 0.92, "shockwave_slam")
 			if _audio_manager != null:
 				_audio_manager.play_sfx("dash")
+		&"chain_judgment":
+			_execute_flash_strike("heavy_cleave", true, FLASH_STRIKE_DAMAGE_MULT + 0.05)
 		_:
 			_fire_rift_volley()
+
+
+func _execute_flash_strike(vfx_name: String, blink_to_target: bool, dmg_mult: float) -> void:
+	var strike_pos := _clamp_world_position_to_room(_skill_target_position)
+	_flash_origin_pos = global_position
+	_flash_impact_pos = strike_pos
+	_flash_afterglow_time = FLASH_AFTERGLOW_DURATION
+
+	var to_strike := strike_pos - global_position
+	var strike_dir := to_strike.normalized() if to_strike.length_squared() > 0.01 else _attack_direction
+	_facing = strike_dir
+
+	if blink_to_target:
+		_spawn_transient_vfx("phantom_blink", global_position + Vector2(0.0, -24.0), Vector2.ONE * 0.92, _accent_color)
+		global_position = _clamp_world_position_to_room(strike_pos - strike_dir * 48.0)
+
+	_target_telegraph.texture = _burst_telegraph_texture
+	_target_telegraph.global_position = strike_pos
+	_target_telegraph.scale = Vector2.ONE * 0.56
+	_target_telegraph.modulate = Color(1.0, 0.94, 0.72, 1.0)
+	_target_telegraph.visible = true
+	_skill_effect_time = 0.28
+
+	var vfx_rot := strike_dir.angle() if vfx_name in ["heavy_cleave", "sniper_rail", "sanguine_sweep"] else 0.0
+	_play_world_skill_vfx(vfx_name, strike_pos + Vector2(0.0, -22.0), vfx_rot, Vector2.ONE * 1.28, _accent_color.lightened(0.18))
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_shadow_impact")
+
+	if is_instance_valid(target):
+		var dist := target.global_position.distance_to(strike_pos)
+		if dist <= FLASH_STRIKE_RADIUS:
+			if target.is_dodging_or_invulnerable():
+				target.notify_perfect_dodge()
+			else:
+				var dmg := maxi(1, roundi(float(attack_damage) * dmg_mult))
+				target.take_damage(dmg, true)
+		elif target.is_dodging_or_invulnerable():
+			target.notify_perfect_dodge()
+	queue_redraw()
 
 
 func _execute_cone_cleave(vfx_name: String, reach: float, half_angle: float, dmg_mult: float, tint: Color) -> void:
@@ -1273,6 +1484,12 @@ func _fire_abyssal_charge() -> void:
 		_audio_manager.play_sfx("dash")
 
 
+func _fire_abyssal_judgment() -> void:
+	var vfx_name := "enrage_nova" if _is_enraged else "sanguine_sweep"
+	var dmg_mult := (FLASH_STRIKE_DAMAGE_MULT + 0.10) if _is_enraged else FLASH_STRIKE_DAMAGE_MULT
+	_execute_flash_strike(vfx_name, true, dmg_mult)
+
+
 func _play_local_skill_vfx(anim_name: String, local_offset: Vector2, rot: float, vfx_scale: Vector2, tint: Color = Color.WHITE) -> void:
 	if not is_instance_valid(_skill_vfx_sprite) or _skill_vfx_sprite.sprite_frames == null:
 		return
@@ -1464,7 +1681,7 @@ func _play_animation(animation_name: String) -> void:
 	_animation_sprite.speed_scale = (
 		clampf(velocity.length() / maxf(movement_speed, 1.0), 0.7, 1.35)
 		if animation_name == "walk"
-		else (1.15 if _is_enraged else 1.0)
+		else (1.55 if _active_skill_is_flash_strike and is_attack_telegraphed() else (1.15 if _is_enraged else 1.0))
 	)
 	_animation_sprite.flip_h = _facing.x < -0.15
 	_animation_sprite.modulate = (
@@ -1480,15 +1697,45 @@ func _draw() -> void:
 	var ring_radius := 88.0 if is_final_boss else 70.0
 	var name_y := -136.0 if is_final_boss else -112.0
 	var skill_y := -152.0 if is_final_boss else -128.0
+	var font := ThemeDB.fallback_font
+
+	if _flash_afterglow_time > 0.0:
+		var glow_alpha := clampf(_flash_afterglow_time / FLASH_AFTERGLOW_DURATION, 0.0, 1.0)
+		var local_origin := to_local(_flash_origin_pos) + Vector2(0.0, -24.0)
+		var local_impact := to_local(_flash_impact_pos)
+		draw_line(local_origin, local_impact, Color(1.0, 0.96, 0.78, glow_alpha * 0.92), 6.0 * glow_alpha + 1.5, true)
+		var wave_radius := FLASH_STRIKE_RADIUS * (1.0 + (1.0 - glow_alpha) * 0.34)
+		draw_arc(local_impact, wave_radius, 0.0, TAU, 52, Color(_accent_color.r, _accent_color.g, _accent_color.b, glow_alpha * 0.88), 5.0 * glow_alpha + 1.0, true)
+		draw_arc(local_impact, FLASH_STRIKE_RADIUS, 0.0, TAU, 48, Color(1.0, 0.95, 0.72, glow_alpha * 0.75), 3.0, true)
+
 	if is_attack_telegraphed():
 		var progress := 1.0 - _windup_time / maxf(_windup_duration, 0.01)
-		var telegraph_color := Color(1.0, 0.35, 0.50, 0.55 + progress * 0.45) if _is_enraged else Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.48 + progress * 0.48)
-		draw_arc(Vector2(0.0, -14.0 if is_final_boss else -8.0), ring_radius + progress * 16.0, 0.0, TAU, 44, telegraph_color, 4.5, true)
-	var font := ThemeDB.fallback_font
+		var in_dodge_snap := _active_skill_is_flash_strike and (_flash_strike_locked or _windup_time <= FLASH_STRIKE_LOCK_WINDOW)
+		var telegraph_color := (
+			Color(1.0, 0.96, 0.62, 0.95)
+			if in_dodge_snap
+			else (Color(1.0, 0.35, 0.50, 0.55 + progress * 0.45) if _is_enraged else Color(_accent_color.r, _accent_color.g, _accent_color.b, 0.48 + progress * 0.48))
+		)
+		draw_arc(Vector2(0.0, -14.0 if is_final_boss else -8.0), ring_radius + progress * 16.0, 0.0, TAU, 44, telegraph_color, 5.5 if _active_skill_is_flash_strike else 4.5, true)
+		if _active_skill_is_flash_strike:
+			var local_target := to_local(_skill_target_position)
+			var lock_fill := Color(1.0, 0.92, 0.52, 0.28) if in_dodge_snap else Color(1.0, 0.16, 0.26, 0.16 + progress * 0.12)
+			var lock_ring := Color(1.0, 0.98, 0.76, 0.98) if in_dodge_snap else Color(1.0, 0.30, 0.38, 0.88)
+			draw_line(Vector2(0.0, -24.0), local_target, lock_ring, 4.0 if in_dodge_snap else 2.2, true)
+			draw_circle(local_target, FLASH_STRIKE_RADIUS, lock_fill)
+			draw_arc(local_target, FLASH_STRIKE_RADIUS, 0.0, TAU, 56, lock_ring, 4.5 if in_dodge_snap else 3.0, true)
+			var timing_radius := lerpf(FLASH_STRIKE_RADIUS * 1.95, FLASH_STRIKE_RADIUS, clampf(progress, 0.0, 1.0))
+			draw_arc(local_target, timing_radius, 0.0, TAU, 48, Color(1.0, 0.96, 0.72, 0.92) if in_dodge_snap else Color(1.0, 0.78, 0.36, 0.82), 3.2, true)
+			var prompt_text := "DODGE NOW!" if in_dodge_snap else "FLASH LOCK  [DASH]"
+			var prompt_color := Color(1.0, 0.98, 0.74, 1.0) if in_dodge_snap else Color(1.0, 0.74, 0.46, 0.95)
+			draw_string(font, local_target + Vector2(-96.0, -FLASH_STRIKE_RADIUS - 12.0), prompt_text, HORIZONTAL_ALIGNMENT_CENTER, 192.0, 13 if in_dodge_snap else 11, prompt_color)
+
 	var title := "%s  [ENRAGED]" % boss_name if _is_enraged else boss_name
 	draw_string(font, Vector2(-124.0, name_y), title, HORIZONTAL_ALIGNMENT_CENTER, 248.0, 11, Color("ff8fa2") if _is_enraged else _secondary_color)
 	if is_attack_telegraphed():
 		var display_skill: String = _active_skill_name if not _active_skill_name.is_empty() else str(BOSS_SKILL_NAMES[_active_skill_index % BOSS_SKILL_NAMES.size()])
+		if _active_skill_is_flash_strike:
+			display_skill = "%s  [DASH!]" % display_skill
 		draw_string(
 			font,
 			Vector2(-126.0, skill_y),
@@ -1496,5 +1743,5 @@ func _draw() -> void:
 			HORIZONTAL_ALIGNMENT_CENTER,
 			252.0,
 			11,
-			_accent_color.lightened(0.25)
+			Color(1.0, 0.96, 0.64, 1.0) if _active_skill_is_flash_strike else _accent_color.lightened(0.25)
 		)

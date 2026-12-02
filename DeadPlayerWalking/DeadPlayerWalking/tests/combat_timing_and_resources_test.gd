@@ -274,8 +274,216 @@ func _execute_assertions() -> void:
 		"Marksman ranged basic attack should regenerate Ammo Energy (%.1f -> %.1f)." % [res_before_ranged, player.get_class_resource()]
 	)
 
+	# 8b. Verify healing skills heal strictly based on actual damage dealt to enemies
+	var healing_skill_cases: Array[Dictionary] = [
+		{"class_id": "swordsman", "skill_id": "sw_blood_tempest"},
+		{"class_id": "tank", "skill_id": "tk_fortify_roar"},
+		{"class_id": "mage", "skill_id": "mg_soul_siphon"},
+	]
+	for heal_case in healing_skill_cases:
+		var cid := str(heal_case["class_id"])
+		var sid := str(heal_case["skill_id"])
+		var heal_frac := ClassSkillCatalog.get_skill_heal_fraction(sid, 1)
+		_expect(heal_frac > 0.0, "Healing skill %s should define a positive damage-based heal fraction." % sid)
+		player.configure({
+			"player_class": cid,
+			"max_health": 200,
+			"attack_damage": 20,
+			"equipped_skills": [sid, "", ""],
+			"skill_levels": {sid: 1},
+		}, touch_controls)
+		await process_frame
+		var fore_h := ClassSkillCatalog.get_skill_foreswing(sid)
+		var back_h := ClassSkillCatalog.get_skill_backswing(sid)
+
+		# Miss (enemy out of range) -> 0 damage dealt -> 0 HP healed
+		player.global_position = Vector2(300.0, 300.0)
+		enemy.global_position = Vector2(2000.0, 2000.0)
+		enemy.max_health = 500
+		enemy.health = 500
+		player.health = 60
+		player.class_resource = player.get_max_class_resource()
+		player._slot_cooldowns[0] = 0.0
+		_expect(player.activate_skill(0), "%s should cast %s when out of range." % [cid, sid])
+		player._physics_process(fore_h + 0.02)
+		player._physics_process(back_h + 0.02)
+		_expect(
+			player.health == 60,
+			"%s dealing 0 damage (no enemies hit) must heal 0 HP (got %d)." % [sid, player.health - 60]
+		)
+
+		# Hit 1 enemy in range -> heals roundi(damage_dealt * heal_frac)
+		enemy.global_position = Vector2(360.0, 300.0)
+		enemy.health = 500
+		var enemy_hp_before := enemy.health
+		player.health = 60
+		player.class_resource = player.get_max_class_resource()
+		player._slot_cooldowns[0] = 0.0
+		_expect(player.activate_skill(0), "%s should cast %s on 1 enemy." % [cid, sid])
+		player._physics_process(fore_h + 0.02)
+		player._physics_process(back_h + 0.02)
+		var single_dealt := enemy_hp_before - enemy.health
+		var expected_single_heal := maxi(1, roundi(float(single_dealt) * heal_frac))
+		_expect(
+			single_dealt > 0 and player.health == 60 + expected_single_heal,
+			"%s hitting 1 enemy for %d dmg should heal %d HP (healed %d)." % [sid, single_dealt, expected_single_heal, player.health - 60]
+		)
+
+	# Hit 2 enemies with Soul Siphon -> heals based on combined damage dealt
+	var enemy2 := enemy_scene.instantiate() as FacilityEnemy
+	arena.add_child(enemy2)
+	await process_frame
+	enemy2.set_physics_process(false)
+	enemy.max_health = 500
+	enemy.health = 500
+	enemy2.max_health = 500
+	enemy2.health = 500
+	player.global_position = Vector2(300.0, 300.0)
+	enemy.global_position = Vector2(360.0, 300.0)
+	enemy2.global_position = Vector2(240.0, 300.0)
+	player.configure({
+		"player_class": "mage",
+		"max_health": 200,
+		"attack_damage": 20,
+		"equipped_skills": ["mg_soul_siphon", "", ""],
+		"skill_levels": {"mg_soul_siphon": 1},
+	}, touch_controls)
+	await process_frame
+	var siphon_frac := ClassSkillCatalog.get_skill_heal_fraction("mg_soul_siphon", 1)
+	var siphon_fore := ClassSkillCatalog.get_skill_foreswing("mg_soul_siphon")
+	var siphon_back := ClassSkillCatalog.get_skill_backswing("mg_soul_siphon")
+	player.health = 40
+	player.class_resource = player.get_max_class_resource()
+	player._slot_cooldowns[0] = 0.0
+	_expect(player.activate_skill(0), "Mage should cast Soul Siphon on 2 enemies.")
+	player._physics_process(siphon_fore + 0.02)
+	player._physics_process(siphon_back + 0.02)
+	var dual_dealt := (500 - enemy.health) + (500 - enemy2.health)
+	var expected_dual_heal := maxi(1, roundi(float(dual_dealt) * siphon_frac))
+	_expect(
+		dual_dealt > 0 and player.health == 40 + expected_dual_heal,
+		"Soul Siphon hitting 2 enemies for %d total dmg should heal %d HP (healed %d)." % [dual_dealt, expected_dual_heal, player.health - 40]
+	)
+
+	# Overkill test: hitting a low-HP enemy only heals based on actual HP removed (not overkill)
+	enemy2.global_position = Vector2(2000.0, 2000.0)
+	enemy.global_position = Vector2(360.0, 300.0)
+	enemy.health = 6
+	player.health = 40
+	player.class_resource = player.get_max_class_resource()
+	player._slot_cooldowns[0] = 0.0
+	_expect(player.activate_skill(0), "Mage should cast Soul Siphon on low-HP enemy.")
+	player._physics_process(siphon_fore + 0.02)
+	player._physics_process(siphon_back + 0.02)
+	var expected_overkill_heal := maxi(1, roundi(6.0 * siphon_frac))
+	_expect(
+		enemy.health == 0 and player.health == 40 + expected_overkill_heal,
+		"Soul Siphon killing a 6 HP enemy should heal %d HP from actual damage dealt (healed %d)." % [expected_overkill_heal, player.health - 40]
+	)
+
 	arena.queue_free()
 	await process_frame
+
+	# 9. Verify blink skills, dash skills, and dodge dashes NEVER trigger exit or warp across rooms
+	var level_scene := load("res://scenes/core/level01.tscn") as PackedScene
+	_expect(level_scene != null, "Level01 scene should load for blink/dash room-boundary test.")
+	if level_scene != null:
+		var level := level_scene.instantiate() as Level01Controller
+		root.add_child(level)
+		await process_frame
+
+		# Start a Mage run with Phase Blink equipped, clear Room 1 so exit door is open
+		level.begin_run({
+			"player_class": "mage",
+			"equipped_skills": ["mg_phase_blink", "", ""],
+			"skill_levels": {"mg_phase_blink": 1},
+		}, [], 1, 0, 0, false, true, "medium")
+		await process_frame
+		var lvl_player := level.get_node("Player") as RunnerController
+		var room1 := level.get_current_room()
+		_expect(room1 != null and level.get_current_room_number() == 1, "Level should start in Room 1.")
+		room1.call("_unlock_exit")
+		await process_frame
+
+		# 9a. Mage Phase Blink aimed straight UP at the open exit must NOT enter exit or advance room
+		lvl_player.global_position = room1.to_global(Vector2(640.0, 190.0))
+		lvl_player._facing = Vector2.UP
+		_expect(lvl_player.activate_skill(0), "Mage should be able to cast Phase Blink near the open exit.")
+		var blink_fore := ClassSkillCatalog.get_skill_foreswing("mg_phase_blink")
+		var blink_back := ClassSkillCatalog.get_skill_backswing("mg_phase_blink")
+		lvl_player._physics_process(blink_fore + 0.02)
+		var local_after_blink := room1.to_local(lvl_player.global_position)
+		_expect(
+			local_after_blink.y >= DungeonRoom.EXIT_Y + 70.0
+			and not room1.is_player_at_exit(lvl_player)
+			and lvl_player.is_exit_transition_blocked()
+			and level.get_current_room_number() == 1,
+			"Mage Phase Blink aimed at open exit must stay inside Room 1 clear of the exit (local_y=%.1f, room=%d)." % [local_after_blink.y, level.get_current_room_number()]
+		)
+		lvl_player._physics_process(blink_back + 0.5)
+
+		# 9b. Regular dodge dash aimed straight UP at the open exit must NOT enter exit or advance room
+		lvl_player.global_position = room1.to_global(Vector2(640.0, 190.0))
+		lvl_player._facing = Vector2.UP
+		lvl_player._dodge_cooldown = 0.0
+		lvl_player.request_dodge()
+		for _step in range(12):
+			lvl_player._physics_process(0.02)
+		var local_after_dodge := room1.to_local(lvl_player.global_position)
+		_expect(
+			local_after_dodge.y >= DungeonRoom.EXIT_Y + 70.0
+			and not room1.is_player_at_exit(lvl_player)
+			and level.get_current_room_number() == 1,
+			"Dodge dash aimed at open exit must stay inside Room 1 clear of the exit (local_y=%.1f, room=%d)." % [local_after_dodge.y, level.get_current_room_number()]
+		)
+
+		# 9c. Swordsman Rending Dash skill aimed straight UP at the open exit must NOT enter exit or advance room
+		lvl_player.configure({
+			"player_class": "swordsman",
+			"equipped_skills": ["sw_rending_dash", "", ""],
+			"skill_levels": {"sw_rending_dash": 1},
+		}, level.get("_touch_controls"))
+		lvl_player.global_position = room1.to_global(Vector2(640.0, 190.0))
+		lvl_player._facing = Vector2.UP
+		_expect(lvl_player.activate_skill(0), "Swordsman should cast Rending Dash near open exit.")
+		var dash_fore := ClassSkillCatalog.get_skill_foreswing("sw_rending_dash")
+		lvl_player._physics_process(dash_fore + 0.02)
+		for _step in range(15):
+			lvl_player._physics_process(0.02)
+		var local_after_skill_dash := room1.to_local(lvl_player.global_position)
+		_expect(
+			local_after_skill_dash.y >= DungeonRoom.EXIT_Y + 70.0
+			and not room1.is_player_at_exit(lvl_player)
+			and level.get_current_room_number() == 1,
+			"Rending Dash aimed at open exit must stay inside Room 1 clear of the exit (local_y=%.1f, room=%d)." % [local_after_skill_dash.y, level.get_current_room_number()]
+		)
+
+		# 9d. In Room 2 (while Room 1 still exists in $Rooms as _previous_room!), Mage Phase Blink MUST stay in Room 2!
+		level.set("_previous_room", room1)
+		level.set("_current_room", null)
+		level.set("_room_index", 1)
+		level.call("_load_current_room")
+		await process_frame
+		var room2 := level.get_current_room()
+		_expect(room2 != null and room2 != room1 and level.get_current_room_number() == 2, "Level should now be in Room 2 with Room 1 still present.")
+		lvl_player.configure({
+			"player_class": "mage",
+			"equipped_skills": ["mg_phase_blink", "", ""],
+			"skill_levels": {"mg_phase_blink": 1},
+		}, level.get("_touch_controls"))
+		lvl_player.global_position = room2.to_global(Vector2(640.0, 420.0))
+		lvl_player._facing = Vector2.UP
+		_expect(lvl_player.activate_skill(0), "Mage should cast Phase Blink in Room 2.")
+		lvl_player._physics_process(blink_fore + 0.02)
+		var room2_local := room2.to_local(lvl_player.global_position)
+		_expect(
+			room2_local.y >= 90.0 and room2_local.y <= DungeonRoom.ROOM_SIZE.y - 30.0
+			and lvl_player.global_position.y < 0.0,
+			"Mage Phase Blink in Room 2 must stay inside Room 2 instead of warping to Room 1 (world_y=%.1f, room2_local_y=%.1f)." % [lvl_player.global_position.y, room2_local.y]
+		)
+
+		level.queue_free()
+		await process_frame
 
 
 func _expect(condition: bool, message: String) -> void:

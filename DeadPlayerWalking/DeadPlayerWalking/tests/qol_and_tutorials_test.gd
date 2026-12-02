@@ -262,12 +262,19 @@ func _execute_assertions() -> void:
 	_expect(manager.forge_tutorial_completed, "Completing the Forge tutorial should persist forge_tutorial_completed.")
 	_expect(str(main.get("_guided_tutorial_kind")).is_empty(), "Guided tutorial overlay should close upon completion.")
 
-	# Verify Gacha, Auto-Equip, and Stat Upgrades now work!
+	# Verify Gacha rates, costs, Auto-Equip, and Stat Upgrades now work!
+	_expect(ClassSkillCatalog.GACHA_SINGLE_COST == 5, "1x Gacha pull should cost 5 Souls.")
+	_expect(ClassSkillCatalog.GACHA_MULTI_COST == 50, "10x Gacha pull should cost 50 Souls.")
+	_expect(int(ClassSkillCatalog.RARITY_WEIGHTS.get("legendary", 0)) == 1, "Legendary Gacha rate should be 1%.")
 	manager.points = 200
-	manager.souls = 10
+	manager.souls = 4
 	_expect(manager.purchase_upgrade("health"), "Stat upgrades should work once unlocked after first death.")
+	_expect(manager.pull_gacha(1).is_empty(), "1x Gacha pull should require at least 5 Souls.")
+	manager.souls = 55
+	var single_res := manager.pull_gacha(1)
+	_expect(single_res.size() == 1 and manager.souls == 50, "1x Gacha pull should succeed and deduct 5 Souls.")
 	var gacha_res := manager.pull_gacha(10)
-	_expect(gacha_res.size() == 10, "10x Gacha pull should succeed once unlocked.")
+	_expect(gacha_res.size() == 10 and manager.souls == 0, "10x Gacha pull should succeed once unlocked and deduct 50 Souls.")
 	_expect(manager.auto_equip_best_skills() >= 1, "Auto-Equip Best should equip unlocked skills.")
 
 	# Verify Title Screen buttons are now UNLOCKED

@@ -3,19 +3,20 @@ class_name ClassSkillCatalog
 
 const CLASS_ORDER: Array[String] = ["swordsman", "marksman", "tank", "mage"]
 
-const GACHA_SINGLE_COST := 1
+const GACHA_SINGLE_COST := 5
 const GACHA_MULTI_COUNT := 10
-const GACHA_MULTI_COST := 9  # 10% off (9 Souls instead of 10)
+const GACHA_MULTI_COST := 50
 const EQUIP_SLOT_COUNT := 3
 const SKILL_MAX_LEVEL := 5
 const SKILL_SHARD_COSTS: Array[int] = [1, 2, 3, 5]
+const SKILL_HEAL_FRAC_PER_LEVEL := 0.03
 
 const RARITY_ORDER: Array[String] = ["common", "rare", "epic", "legendary"]
 const RARITY_WEIGHTS := {
-	"common": 52,
-	"rare": 30,
-	"epic": 14,
-	"legendary": 4,
+	"common": 75,
+	"rare": 18,
+	"epic": 6,
+	"legendary": 1,
 }
 const RARITY_DUPLICATE_SHARDS := {
 	"common": 1,
@@ -243,10 +244,10 @@ const SKILLS := {
 	},
 	"sw_blood_tempest": {
 		"id": "sw_blood_tempest", "name": "BLOOD TEMPEST", "class_id": "swordsman", "rarity": "epic",
-		"shape": "nova_ring", "cooldown": 9.0, "damage_mult": 2.15, "radius": 225.0, "stun": 0.0, "heal_frac": 0.14,
+		"shape": "nova_ring", "cooldown": 9.0, "damage_mult": 2.15, "radius": 225.0, "stun": 0.0, "heal_frac": 0.25,
 		"resource_cost": 45.0, "foreswing": 0.26, "backswing": 0.30,
 		"color": Color("cc1838"), "secondary": Color("ff6884"),
-		"description": "Erupt in a twin-ring crimson blade storm that restores 14% HP.",
+		"description": "Erupt in a twin-ring crimson blade storm that heals for 25% of damage dealt.",
 	},
 	"sw_executioner_edge": {
 		"id": "sw_executioner_edge", "name": "EXECUTIONER'S EDGE", "class_id": "swordsman", "rarity": "epic",
@@ -394,10 +395,10 @@ const SKILLS := {
 	},
 	"tk_fortify_roar": {
 		"id": "tk_fortify_roar", "name": "WARLORD ROAR", "class_id": "tank", "rarity": "rare",
-		"shape": "heal_aura", "cooldown": 9.0, "damage_mult": 1.25, "radius": 180.0, "heal_frac": 0.20, "buff_duration": 4.5,
+		"shape": "heal_aura", "cooldown": 9.0, "damage_mult": 1.25, "radius": 180.0, "heal_frac": 0.40, "buff_duration": 4.5,
 		"resource_cost": 35.0, "foreswing": 0.24, "backswing": 0.28,
 		"color": Color("f0c048"), "secondary": Color("b8ff98"),
-		"description": "Bellow a fortress warcry restoring 20% HP and boosting damage.",
+		"description": "Bellow a fortress warcry healing for 40% of damage dealt and boosting damage.",
 	},
 	"tk_anvil_throw": {
 		"id": "tk_anvil_throw", "name": "ANVIL TOSS", "class_id": "tank", "rarity": "rare",
@@ -508,10 +509,10 @@ const SKILLS := {
 	},
 	"mg_soul_siphon": {
 		"id": "mg_soul_siphon", "name": "SOUL SIPHON", "class_id": "mage", "rarity": "epic",
-		"shape": "heal_aura", "cooldown": 8.5, "damage_mult": 1.95, "radius": 225.0, "heal_frac": 0.22,
+		"shape": "heal_aura", "cooldown": 8.5, "damage_mult": 1.95, "radius": 225.0, "heal_frac": 0.35,
 		"resource_cost": 48.0, "foreswing": 0.26, "backswing": 0.30,
 		"color": Color("c838a8"), "secondary": Color("78ffc8"),
-		"description": "Drain life essence from surrounding enemies, healing 22% max HP.",
+		"description": "Drain life essence from surrounding enemies, healing for 35% of damage dealt.",
 	},
 	"mg_astral_cataclysm": {
 		"id": "mg_astral_cataclysm", "name": "ASTRAL CATACLYSM", "class_id": "mage", "rarity": "legendary",
@@ -581,6 +582,16 @@ static func get_skill_backswing(skill_id: String) -> float:
 	if sdef.is_empty():
 		return 0.22
 	return maxf(0.06, float(sdef.get("backswing", 0.24)))
+
+
+static func get_skill_heal_fraction(skill_id: String, level: int = 1) -> float:
+	var sdef := get_skill_def(skill_id)
+	if sdef.is_empty():
+		return 0.0
+	var base_frac := float(sdef.get("heal_frac", 0.0))
+	if base_frac <= 0.0:
+		return 0.0
+	return base_frac + float(maxi(1, level) - 1) * SKILL_HEAL_FRAC_PER_LEVEL
 
 
 static func get_skill_icon_path(skill_id: String) -> String:

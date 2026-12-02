@@ -472,7 +472,7 @@ func show_title_screen() -> void:
 			chevron.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 
 	var skills_badge := "UPG!" if _run_manager.has_upgradable_skill() else ("EQUIP!" if _run_manager.has_empty_equip_slot_with_available_skill() else "")
-	var gacha_badge := ("%d★" % souls_count) if (forge_unlocked and souls_count > 0) else ""
+	var gacha_badge := ("%d★" % souls_count) if _run_manager.can_afford_gacha(1) else ""
 	var split_rows := [
 		[
 			{
@@ -1200,7 +1200,7 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 	if forge_unlocked:
 		gacha_win_btn.add_theme_stylebox_override("normal", _make_gothic_button_style(BTN_PRIMARY_TEX, 10.0, Color(1.0, 0.84, 0.44, 1.0)))
 		gacha_win_btn.add_theme_stylebox_override("hover", _make_gothic_button_style(BTN_HOVER_TEX, 10.0, Color(1.0, 0.92, 0.62, 1.0)))
-		if souls >= 1:
+		if _run_manager.can_afford_gacha(1):
 			var pip_g := TextureRect.new()
 			pip_g.position = Vector2(168.0, 6.0)
 			pip_g.size = Vector2(16.0, 16.0)
@@ -1423,12 +1423,20 @@ func _show_skills_window(return_target: String = "") -> void:
 		var sel_rcost := roundi(ClassSkillCatalog.get_skill_resource_cost(_selected_skill_id))
 		var sel_fore := ClassSkillCatalog.get_skill_foreswing(_selected_skill_id)
 		var sel_back := ClassSkillCatalog.get_skill_backswing(_selected_skill_id)
+		var cur_heal_frac := ClassSkillCatalog.get_skill_heal_fraction(_selected_skill_id, maxi(1, sel_lv))
 		_add_label(insp, "CD: %.1fs · DMG x%.2f · %d %s" % [cur_cd, cur_mult, sel_rcost, str(sel_rdef["short"])], Vector2(104, 78), Vector2(240, 16), 10, Color("d8c6b8"))
-		_add_label(insp, "CAST %.2fs · REC %.2fs" % [sel_fore, sel_back], Vector2(104, 94), Vector2(240, 15), 9, Color("b8a8c2"))
+		var timing_line := "CAST %.2fs · REC %.2fs" % [sel_fore, sel_back]
+		if cur_heal_frac > 0.0:
+			timing_line += " · HEAL %d%% DMG" % roundi(cur_heal_frac * 100.0)
+		_add_label(insp, timing_line, Vector2(104, 94), Vector2(240, 15), 9, Color("b8a8c2"))
 		if sel_unlocked and not sel_maxed:
 			var next_mult := base_mult * (1.0 + float(sel_lv) * 0.12)
 			var next_cd := maxf(1.0, base_cd * (1.0 - float(sel_lv) * 0.05))
-			_add_label(insp, "NEXT LV.%d: x%.2f DMG · %.1fs CD" % [sel_lv + 1, next_mult, next_cd], Vector2(104, 108), Vector2(240, 14), 9, Color("98f0b8"))
+			var next_line := "NEXT LV.%d: x%.2f DMG · %.1fs CD" % [sel_lv + 1, next_mult, next_cd]
+			if cur_heal_frac > 0.0:
+				var next_heal_frac := ClassSkillCatalog.get_skill_heal_fraction(_selected_skill_id, sel_lv + 1)
+				next_line += " · %d%% HEAL" % roundi(next_heal_frac * 100.0)
+			_add_label(insp, next_line, Vector2(104, 108), Vector2(240, 14), 9, Color("98f0b8"))
 
 		var desc_lbl := _add_label(insp, str(sel_def["description"]), Vector2(14, 126), Vector2(330, 50), 12, Color("d8ced8"))
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1687,14 +1695,35 @@ func _show_gacha_window(return_target: String = "") -> void:
 		_add_label(fbox, str(fdef["name"]), Vector2(6, 68), Vector2(134, 16), 9, Color("f6efe4"), HORIZONTAL_ALIGNMENT_CENTER)
 		_add_label(fbox, str(ClassSkillCatalog.RARITY_LABELS.get(frar, "")), Vector2(6, 84), Vector2(134, 14), 8, fcol, HORIZONTAL_ALIGNMENT_CENTER)
 
-	_add_label(showcase, "RATES:   COMMON 52%%   ·   RARE 30%%   ·   EPIC 14%%   ·   LEGENDARY 4%%", Vector2(24, 164), Vector2(640, 20), 11, Color("9ad8ff"))
-	_add_label(showcase, "10x SUMMON SAVES 10%% (9 SOULS) AND GUARANTEES AT LEAST ONE RARE+ SKILL!", Vector2(24, 188), Vector2(640, 22), 12, Color("ffd048"))
+	var single_cost := ClassSkillCatalog.GACHA_SINGLE_COST
+	var multi_cost := ClassSkillCatalog.GACHA_MULTI_COST
+	_add_label(
+		showcase,
+		"RATES:   COMMON %d%%   ·   RARE %d%%   ·   EPIC %d%%   ·   LEGENDARY %d%%" % [
+			int(ClassSkillCatalog.RARITY_WEIGHTS["common"]),
+			int(ClassSkillCatalog.RARITY_WEIGHTS["rare"]),
+			int(ClassSkillCatalog.RARITY_WEIGHTS["epic"]),
+			int(ClassSkillCatalog.RARITY_WEIGHTS["legendary"]),
+		],
+		Vector2(24, 164),
+		Vector2(640, 20),
+		11,
+		Color("9ad8ff")
+	)
+	_add_label(
+		showcase,
+		"10x SUMMON (%d SOULS) GUARANTEES AT LEAST ONE RARE+ SKILL!" % multi_cost,
+		Vector2(24, 188),
+		Vector2(640, 22),
+		12,
+		Color("ffd048")
+	)
 
 	# Right side: Big Summon 1x & Summon 10x Buttons
 	var can_1 := _run_manager.can_afford_gacha(1)
 	var btn_1 := _add_button(
 		showcase,
-		"SUMMON 1x   —   1 SOUL",
+		"SUMMON 1x   —   %d SOUL%s" % [single_cost, "" if single_cost == 1 else "S"],
 		Vector2(692, 34),
 		Vector2(408, 62),
 		Color("2a4d66"),
@@ -1708,7 +1737,7 @@ func _show_gacha_window(return_target: String = "") -> void:
 	var can_10 := _run_manager.can_afford_gacha(10)
 	var btn_10 := _add_button(
 		showcase,
-		"SUMMON 10x   —   9 SOULS  (-10%%)",
+		"SUMMON 10x   —   %d SOULS" % multi_cost,
 		Vector2(692, 110),
 		Vector2(408, 66),
 		Color("5a3818"),
@@ -4331,7 +4360,7 @@ const FORGE_TUTORIAL_STEPS := [
 		"target": "GachaShowcasePanel",
 		"show_art": false,
 		"title": "SOUL GACHA ALTAR",
-		"description": "Offer Souls (100% drop on your first kill, 40% from mobs, 2 from mini-bosses) to summon from your class's 12 unique skills across Common, Rare, Epic, and Legendary tiers. 10x Summon costs 9 Souls and guarantees a Rare+ skill!",
+		"description": "Offer Souls (100% drop on your first kill, 40% from mobs, 2 from mini-bosses) to summon from your class's 12 unique skills across Common, Rare, Epic, and Legendary tiers. 1x Summon costs 5 Souls; 10x Summon costs 50 Souls and guarantees a Rare+ skill!",
 	},
 	{
 		"screen": "skills",

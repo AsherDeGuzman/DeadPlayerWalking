@@ -1923,10 +1923,11 @@ func _run_tests() -> void:
 					_expect(
 						boss.is_mini_boss
 						and boss.boss_id == floor_definition.boss_id
-						and boss.get_skill_ids().size() == 3
+						and boss.get_skill_ids().size() == 4
+						and boss.get_flash_strike_skill_id() != &""
 						and boss_animation.sprite_frames.has_animation("hurt")
 						and boss_animation.sprite_frames.has_animation("death"),
-						"Floor %d mini-boss should load its unique identity, 3 unique skills, and full animation set." % (floor_index + 1)
+						"Floor %d mini-boss should load its unique identity, 4 unique skills (including flash strike), and full animation set." % (floor_index + 1)
 					)
 					_expect(
 						room_exit_door != null and room_exit_door.visible,

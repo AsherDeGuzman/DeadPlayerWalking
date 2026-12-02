@@ -61,7 +61,10 @@ var _victory_finale_playing := false
 func _process(_delta: float) -> void:
 	if _current_room != null and _current_room.is_exit_unlocked():
 		_update_cleared_room_guidance()
-		if _current_room.is_player_at_exit(_player):
+		if (
+			_current_room.is_player_at_exit(_player)
+			and not (_player != null and _player.has_method("is_exit_transition_blocked") and bool(_player.call("is_exit_transition_blocked")))
+		):
 			_on_room_exit_entered()
 
 
@@ -531,6 +534,8 @@ func _complete_floor(floor_number: int) -> void:
 
 func _on_room_exit_entered() -> void:
 	if _run_over or _transition_pending or _current_room == null or not _current_room.is_exit_unlocked():
+		return
+	if _player != null and _player.has_method("is_exit_transition_blocked") and bool(_player.call("is_exit_transition_blocked")):
 		return
 	_transition_pending = true
 	set_process(false)

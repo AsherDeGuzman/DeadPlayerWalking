@@ -51,6 +51,18 @@ const BOSS_ROOM_ENTRANCE_REGION := Rect2(365.0, 455.0, 470.0, 545.0)
 const DOOR_STATE_EFFECT_SHEET := preload("res://ASSETS/VISUAL EFFECTS ASSETS/Asset 41 — Door Lock and Unlock Effects.png")
 const DOOR_STATE_EFFECT_FRAME_SIZE := Vector2(887.0, 887.0)
 const EXIT_Y := 76.0
+const EXIT_GATE_CENTER := Vector2(640.0, 109.0)
+const EXIT_GATE_SIZE := Vector2(168.0, 122.0)
+const EXIT_TRIGGER_CENTER := Vector2(640.0, 90.0)
+const EXIT_TRIGGER_SIZE := Vector2(76.0, 68.0)
+const DOOR_BLOCKED_RECT := Rect2(548.0, 24.0, 184.0, 146.0)
+const DOOR_TOP_BACKSTOP_CENTER := Vector2(640.0, 32.0)
+const DOOR_TOP_BACKSTOP_SIZE := Vector2(204.0, 36.0)
+const DOOR_PILLAR_LEFT_CENTER := Vector2(575.0, 97.0)
+const DOOR_PILLAR_RIGHT_CENTER := Vector2(705.0, 97.0)
+const DOOR_PILLAR_SIZE := Vector2(54.0, 146.0)
+const LOCKED_DOOR_SPRITE_OFFSET := Vector2(-48.0, 0.0)
+const OPEN_DOOR_SPRITE_OFFSET := Vector2(48.0, 0.0)
 const DUNGEON_DOOR_SHEET := preload("res://ASSETS/DUNGEON ENVIRONMENT ASSETS/Asset 31 — Dungeon doors.png")
 const LOCKED_DOOR_REGION := Rect2(0.0, 512.0, 768.0, 512.0)
 const OPEN_DOOR_REGION := Rect2(768.0, 0.0, 768.0, 512.0)
@@ -236,7 +248,7 @@ func is_player_at_exit(player_node: Node2D) -> bool:
 	if player_node == null:
 		return false
 	var offset := player_node.global_position - global_position - Vector2(ROOM_SIZE.x * 0.5, EXIT_Y)
-	return absf(offset.x) <= 100.0 and absf(offset.y) <= 62.0
+	return absf(offset.x) <= 52.0 and absf(offset.y) <= 62.0
 
 
 func _spawn_enemies() -> void:
@@ -570,6 +582,8 @@ func _resolve_safe_enemy_spawn(desired: Vector2, occupied_positions: Array[Vecto
 func _is_enemy_spawn_clear(candidate: Vector2, occupied_positions: Array[Vector2]) -> bool:
 	if candidate.distance_to(Vector2(640.0, 610.0)) < 120.0:
 		return false
+	if DOOR_BLOCKED_RECT.grow(32.0).has_point(candidate):
+		return false
 	for rect in _obstacle_rects:
 		if rect.grow(38.0).has_point(candidate):
 			return false
@@ -598,6 +612,8 @@ func _resolve_echo_spawn_position(base_position: Vector2, occupied_positions: Ar
 
 
 func _is_echo_position_clear(candidate: Vector2, occupied_positions: Array[Vector2]) -> bool:
+	if DOOR_BLOCKED_RECT.grow(24.0).has_point(candidate):
+		return false
 	for occupied_position in occupied_positions:
 		if occupied_position.distance_to(candidate) < 44.0:
 			return false
@@ -872,7 +888,8 @@ func _unlock_exit() -> void:
 	_is_cleared = true
 	_encounter_state = EncounterState.CLEARED
 	_set_exit_door_state(true)
-	if is_instance_valid(_exit_gate):
+	var is_final_boss_room := floor_definition != null and floor_definition.boss_id == &"hollow_warden" and room_index == floor_definition.room_count - 1
+	if not is_final_boss_room and is_instance_valid(_exit_gate):
 		_exit_gate.queue_free()
 	_spawn_room_clear_chest()
 	_magnetize_room_drops()
@@ -895,8 +912,16 @@ func _magnetize_room_drops() -> void:
 			child.call("force_magnetize")
 
 
+func _is_player_exit_blocked(player_node: Node) -> bool:
+	return (
+		player_node != null
+		and player_node.has_method("is_exit_transition_blocked")
+		and bool(player_node.call("is_exit_transition_blocked"))
+	)
+
+
 func _emit_exit_for_waiting_player() -> void:
-	if _is_cleared and is_instance_valid(player) and is_player_at_exit(player):
+	if _is_cleared and is_instance_valid(player) and is_player_at_exit(player) and not _is_player_exit_blocked(player):
 		exit_entered.emit()
 
 
@@ -905,19 +930,33 @@ func _create_exit_trigger() -> void:
 	if exit_trigger == null:
 		push_error("The dungeon room scene is missing its ExitTrigger node.")
 		return
-	exit_trigger.position = Vector2(ROOM_SIZE.x * 0.5, EXIT_Y)
+	exit_trigger.position = EXIT_TRIGGER_CENTER
+	var trigger_collision := exit_trigger.get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if trigger_collision != null and trigger_collision.shape is RectangleShape2D:
+		var trigger_shape := (trigger_collision.shape as RectangleShape2D).duplicate() as RectangleShape2D
+		trigger_shape.size = EXIT_TRIGGER_SIZE
+		trigger_collision.shape = trigger_shape
 	exit_trigger.body_entered.connect(_on_exit_body_entered)
 
 
 func _on_exit_body_entered(body: Node2D) -> void:
-	if _is_cleared and body == player:
+	if _is_cleared and body == player and not _is_player_exit_blocked(player):
 		exit_entered.emit()
 
 
 func _build_room_geometry() -> void:
 	_exit_gate = _world_geometry.get_node("LockedExit") as StaticBody2D
 	if _exit_gate != null:
-		_exit_gate.position = Vector2(ROOM_SIZE.x * 0.5, 54.0)
+		_exit_gate.position = EXIT_GATE_CENTER
+		_exit_gate.collision_layer = 4
+		_exit_gate.collision_mask = 0
+		var gate_collision := _exit_gate.get_node_or_null("CollisionShape2D") as CollisionShape2D
+		if gate_collision != null:
+			gate_collision.disabled = false
+			if gate_collision.shape is RectangleShape2D:
+				var gate_shape := (gate_collision.shape as RectangleShape2D).duplicate() as RectangleShape2D
+				gate_shape.size = EXIT_GATE_SIZE
+				gate_collision.shape = gate_shape
 	_build_irregular_boundary()
 	_create_room_wall_art()
 
@@ -1033,6 +1072,8 @@ func _build_navigation_grid() -> void:
 			var cell := Vector2i(x, y)
 			var cell_center := Vector2((float(x) + 0.5) * NAV_CELL_SIZE, (float(y) + 0.5) * NAV_CELL_SIZE)
 			var blocked := not is_point_inside_playable_area(cell_center, NAV_WALL_CLEARANCE)
+			if not blocked and DOOR_BLOCKED_RECT.grow(NAV_OBSTACLE_CLEARANCE).has_point(cell_center):
+				blocked = true
 			if not blocked:
 				for rect in _obstacle_collider_rects:
 					if rect.grow(NAV_OBSTACLE_CLEARANCE).has_point(cell_center):
@@ -1070,6 +1111,8 @@ func has_clear_corridor(from_world: Vector2, to_world: Vector2, clearance: float
 
 
 func _has_clear_local_corridor(local_from: Vector2, local_to: Vector2, clearance: float) -> bool:
+	if _segment_intersects_rect(local_from, local_to, DOOR_BLOCKED_RECT.grow(clearance)):
+		return false
 	for rect in _obstacle_collider_rects:
 		if _segment_intersects_rect(local_from, local_to, rect.grow(clearance)):
 			return false
@@ -1238,6 +1281,19 @@ func _build_irregular_boundary() -> void:
 		wall_collider.position = (a + b) * 0.5 + outward * (WALL_THICKNESS * 0.5)
 		wall_collider.rotation = edge.angle()
 		boundary_body.add_child(wall_collider)
+	_add_box_boundary_collider(boundary_body, "DoorTopBackstop", DOOR_TOP_BACKSTOP_CENTER, DOOR_TOP_BACKSTOP_SIZE)
+	_add_box_boundary_collider(boundary_body, "DoorPillarLeft", DOOR_PILLAR_LEFT_CENTER, DOOR_PILLAR_SIZE)
+	_add_box_boundary_collider(boundary_body, "DoorPillarRight", DOOR_PILLAR_RIGHT_CENTER, DOOR_PILLAR_SIZE)
+
+
+func _add_box_boundary_collider(parent_body: StaticBody2D, node_name: String, center: Vector2, box_size: Vector2) -> void:
+	var collider := CollisionShape2D.new()
+	collider.name = node_name
+	var shape := RectangleShape2D.new()
+	shape.size = box_size
+	collider.shape = shape
+	collider.position = center
+	parent_body.add_child(collider)
 
 
 func _create_room_wall_art() -> void:
@@ -1322,6 +1378,7 @@ func _set_exit_door_state(is_open: bool) -> void:
 		_open_door_texture.atlas = DUNGEON_DOOR_SHEET
 		_open_door_texture.region = OPEN_DOOR_REGION
 	_exit_door_sprite.texture = _open_door_texture if is_open else _locked_door_texture
+	_exit_door_sprite.offset = OPEN_DOOR_SPRITE_OFFSET if is_open else LOCKED_DOOR_SPRITE_OFFSET
 	(get_node("/root/AudioManager") as GameAudioManager).play_sfx(
 		"door_unlock" if is_open else "door_lock"
 	)

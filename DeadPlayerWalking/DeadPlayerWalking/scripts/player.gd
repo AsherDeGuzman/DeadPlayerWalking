@@ -313,6 +313,7 @@ var _dodge_direction := Vector2.DOWN
 var _dodge_time := 0.0
 var _invulnerability_time := 0.0
 var _dodge_cooldown := 0.0
+var _exit_transition_block_time := 0.0
 var _footstep_time := 0.0
 var _melee_windup_time := 0.0
 var _melee_active_time := 0.0
@@ -545,6 +546,7 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	touch_controls = controls
 	_dodge_time = 0.0
 	_dodge_cooldown = 0.0
+	_exit_transition_block_time = 0.0
 	_update_dash_cooldown_indicator()
 	_emit_block_state(true)
 	is_alive = true
@@ -728,6 +730,74 @@ func get_basic_attack_cooldown_remaining() -> float:
 
 func is_casting_skill() -> bool:
 	return _skill_cast_phase != &"" or not _active_skill_id.is_empty()
+
+
+func is_exit_transition_blocked() -> bool:
+	return (
+		_dodge_time > 0.0
+		or _skill_dash_time > 0.0
+		or _exit_transition_block_time > 0.0
+		or is_casting_skill()
+	)
+
+
+func _get_active_room() -> DungeonRoom:
+	var parent := get_parent()
+	if parent == null:
+		return null
+	if parent.has_method("get_current_room"):
+		var current_room := parent.call("get_current_room") as DungeonRoom
+		if is_instance_valid(current_room):
+			return current_room
+	var rooms_container := parent.get_node_or_null("Rooms")
+	if rooms_container != null:
+		var fallback_room: DungeonRoom = null
+		for child in rooms_container.get_children():
+			if child is DungeonRoom and child.visible:
+				var candidate := child as DungeonRoom
+				fallback_room = candidate
+				var local_p := candidate.to_local(global_position)
+				if local_p.y >= -24.0 and local_p.y <= DungeonRoom.ROOM_SIZE.y + 24.0:
+					return candidate
+		return fallback_room
+	return null
+
+
+func _clamp_mobility_position_to_room(world_pos: Vector2, keep_clear_of_exit: bool = true) -> Vector2:
+	var room_node := _get_active_room()
+	if room_node == null:
+		return world_pos
+	var local_pos := room_node.to_local(world_pos)
+	local_pos = room_node.clamp_point_to_playable_area(local_pos, 36.0)
+	if keep_clear_of_exit:
+		local_pos.y = maxf(local_pos.y, 92.0)
+		var exit_center_x := DungeonRoom.ROOM_SIZE.x * 0.5
+		if absf(local_pos.x - exit_center_x) <= 136.0:
+			local_pos.y = maxf(local_pos.y, DungeonRoom.EXIT_Y + 114.0)
+	if room_node.has_method("get_obstacle_collider_rects"):
+		var obstacle_rects: Array = room_node.call("get_obstacle_collider_rects")
+		for rect_var in obstacle_rects:
+			var padded := (rect_var as Rect2).grow(20.0)
+			if padded.has_point(local_pos):
+				var left_dist := absf(local_pos.x - padded.position.x)
+				var right_dist := absf(padded.end.x - local_pos.x)
+				var top_dist := absf(local_pos.y - padded.position.y)
+				var bot_dist := absf(padded.end.y - local_pos.y)
+				var min_dist := minf(minf(left_dist, right_dist), minf(top_dist, bot_dist))
+				if is_equal_approx(min_dist, left_dist):
+					local_pos.x = padded.position.x - 2.0
+				elif is_equal_approx(min_dist, right_dist):
+					local_pos.x = padded.end.x + 2.0
+				elif is_equal_approx(min_dist, top_dist):
+					local_pos.y = padded.position.y - 2.0
+				else:
+					local_pos.y = padded.end.y + 2.0
+		local_pos = room_node.clamp_point_to_playable_area(local_pos, 36.0)
+		if keep_clear_of_exit:
+			local_pos.y = maxf(local_pos.y, 92.0)
+			if absf(local_pos.x - DungeonRoom.ROOM_SIZE.x * 0.5) <= 136.0:
+				local_pos.y = maxf(local_pos.y, DungeonRoom.EXIT_Y + 114.0)
+	return room_node.to_global(local_pos)
 
 
 func get_skill_cast_phase() -> StringName:
@@ -1015,11 +1085,13 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 
 	_spawn_pickup_floating_text(str(sdef.get("name", "")), c2)
 
+	var total_damage_dealt := 0
+
 	match shape:
 		"dash_slash":
 			_start_skill_dash(aim, 880.0, 0.25, 0.24)
 			_spawn_class_skill_vfx(sid, global_position + aim * 58.0, aim.angle(), Vector2.ONE * 1.08)
-			_damage_enemies_in_radius(global_position + aim * 68.0, radius, dmg, stun, 210.0)
+			total_damage_dealt += _damage_enemies_in_radius(global_position + aim * 68.0, radius, dmg, stun, 210.0)
 			_audio_manager.play_sfx("skill_rending_dash")
 		"dash_back_volley":
 			var move_dir := _movement_input()
@@ -1031,19 +1103,19 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 			_audio_manager.play_sfx("skill_phantom_vault")
 		"cleave_arc":
 			_spawn_class_skill_vfx(sid, global_position + aim * 54.0, aim.angle(), Vector2.ONE * (radius / 110.0))
-			_damage_enemies_in_cone(global_position, aim, radius, PI * 0.62, dmg, stun, 180.0)
+			total_damage_dealt += _damage_enemies_in_cone(global_position, aim, radius, PI * 0.62, dmg, stun, 180.0)
 			_audio_manager.play_sfx("attack")
 		"cone_blast":
 			_spawn_class_skill_vfx(sid, global_position + aim * 66.0, aim.angle(), Vector2.ONE * (radius / 115.0))
-			_damage_enemies_in_cone(global_position, aim, radius, PI * 0.42, dmg, stun, 150.0)
+			total_damage_dealt += _damage_enemies_in_cone(global_position, aim, radius, PI * 0.42, dmg, stun, 150.0)
 			_audio_manager.play_sfx("skill_volley")
 		"spin_aoe":
 			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 108.0))
-			_damage_enemies_in_radius(global_position, radius, dmg, stun, 250.0)
+			total_damage_dealt += _damage_enemies_in_radius(global_position, radius, dmg, stun, 250.0)
 			_audio_manager.play_sfx("skill_spinning_blade")
 		"slam_stun":
 			_spawn_class_skill_vfx(sid, global_position + aim * 26.0, 0.0, Vector2.ONE * (radius / 105.0))
-			_damage_enemies_in_radius(global_position + aim * 26.0, radius, dmg, stun, 180.0)
+			total_damage_dealt += _damage_enemies_in_radius(global_position + aim * 26.0, radius, dmg, stun, 180.0)
 			_audio_manager.play_sfx("skill_ground_impact")
 		"projectile_pierce":
 			_spawn_class_skill_vfx(sid, global_position + aim * 44.0, aim.angle(), Vector2.ONE * 0.95)
@@ -1059,7 +1131,7 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 			_shield_time = 6.0
 			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * 1.1)
 			if dmg > 0 and base_mult > 0.0:
-				_damage_enemies_in_radius(global_position, radius, dmg, stun, 220.0)
+				total_damage_dealt += _damage_enemies_in_radius(global_position, radius, dmg, stun, 220.0)
 			_audio_manager.play_sfx("healing")
 			queue_redraw()
 		"warcry_buff":
@@ -1068,44 +1140,30 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 			_audio_manager.play_sfx("boss_entrance")
 			queue_redraw()
 		"heal_aura":
-			var heal_frac := float(sdef.get("heal_frac", 0.18)) + float(lv - 1) * 0.03
-			restore_health(roundi(float(max_health) * heal_frac))
 			if float(sdef.get("buff_duration", 0.0)) > 0.0:
 				_warcry_buff_time = maxf(_warcry_buff_time, float(sdef.get("buff_duration", 4.0)))
 			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 110.0))
-			_damage_enemies_in_radius(global_position, radius, dmg, stun, 140.0)
-			_audio_manager.play_sfx("healing")
-			_show_healing_effect()
+			total_damage_dealt += _damage_enemies_in_radius(global_position, radius, dmg, stun, 140.0)
 		"blink_strike":
 			var blink_target := _get_nearest_enemy_in_range(380.0)
 			var dest := blink_target.global_position if blink_target != null else global_position + aim * 170.0
-			var parent_room := get_parent().get_node_or_null("Rooms")
-			var room_node: DungeonRoom = null
-			if parent_room != null:
-				for child in parent_room.get_children():
-					if child is DungeonRoom and child.visible:
-						room_node = child as DungeonRoom
-						break
-			if room_node != null:
-				dest = room_node.to_global(room_node.clamp_point_to_playable_area(room_node.to_local(dest), 36.0))
+			dest = _clamp_mobility_position_to_room(dest, true)
+			_exit_transition_block_time = maxf(_exit_transition_block_time, 0.45)
 			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * 0.78)
 			global_position = dest
 			_invulnerability_time = maxf(_invulnerability_time, 0.30)
 			_spawn_class_skill_vfx(sid, global_position, aim.angle(), Vector2.ONE * (radius / 105.0))
-			_damage_enemies_in_radius(global_position, radius, dmg, stun, 170.0)
+			total_damage_dealt += _damage_enemies_in_radius(global_position, radius, dmg, stun, 170.0)
 			_audio_manager.play_sfx("dash")
 		"nova_ring":
 			_spawn_class_skill_vfx(sid, global_position, 0.0, Vector2.ONE * (radius / 100.0))
-			_damage_enemies_in_radius(global_position, radius, dmg, stun, 240.0)
+			total_damage_dealt += _damage_enemies_in_radius(global_position, radius, dmg, stun, 240.0)
 			if count >= 8:
 				var nova_style := _resolve_skill_projectile_style(sid)
 				for k in range(count):
 					var ang := TAU * float(k) / float(count)
 					var dir := Vector2(cos(ang), sin(ang))
 					_fire_class_projectile(dir, maxi(1, roundi(float(dmg) * 0.42)), 640.0, 420.0, c2, c1, c1, 1.05, 1, nova_style)
-			var h_frac := float(sdef.get("heal_frac", 0.0))
-			if h_frac > 0.0:
-				restore_health(roundi(float(max_health) * h_frac))
 			var s_frac := float(sdef.get("shield_frac", 0.0))
 			if s_frac > 0.0:
 				_shield_points = maxi(_shield_points, roundi(float(max_health) * s_frac))
@@ -1120,7 +1178,7 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 				var strike_pos := center + offset
 				_spawn_class_skill_vfx(sid, strike_pos, 0.0, Vector2.ONE * (radius / 115.0))
 				var strike_dmg := maxi(1, roundi(float(dmg) / (1.0 + float(strikes - 1) * 0.45)))
-				_damage_enemies_in_radius(strike_pos, radius * 0.78, strike_dmg, stun, 180.0)
+				total_damage_dealt += _damage_enemies_in_radius(strike_pos, radius * 0.78, strike_dmg, stun, 180.0)
 			var m_shield := float(sdef.get("shield_frac", 0.0))
 			if m_shield > 0.0:
 				_shield_points = maxi(_shield_points, roundi(float(max_health) * m_shield))
@@ -1144,9 +1202,7 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 				var mid := (prev_pos + enemy_node.global_position) * 0.5
 				var seg := enemy_node.global_position - prev_pos
 				_spawn_class_skill_vfx(sid, mid, seg.angle(), Vector2(maxf(0.55, seg.length() / 220.0), 0.72))
-				enemy_node.call("take_damage", dmg)
-				if stun > 0.0 and enemy_node.has_method("apply_stun"):
-					enemy_node.call("apply_stun", stun)
+				total_damage_dealt += _apply_skill_damage_to_enemy(enemy_node, dmg, stun)
 				prev_pos = enemy_node.global_position
 			if hits == 0:
 				_spawn_class_skill_vfx(sid, global_position + aim * 90.0, aim.angle(), Vector2.ONE * 0.9)
@@ -1161,18 +1217,63 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 				if e.global_position.distance_to(vortex_center) <= radius:
 					if e is FacilityEnemy:
 						e.global_position = e.global_position.lerp(vortex_center, 0.62)
-					e.call("take_damage", dmg)
-					if stun > 0.0 and e.has_method("apply_stun"):
-						e.call("apply_stun", stun)
+					total_damage_dealt += _apply_skill_damage_to_enemy(e, dmg, stun)
 			_audio_manager.play_sfx("skill_spinning_blade")
 		_:
 			_spawn_class_skill_vfx(sid, global_position + aim * 44.0, aim.angle(), Vector2.ONE)
-			_damage_enemies_in_radius(global_position + aim * 44.0, radius, dmg, stun, 150.0)
+			total_damage_dealt += _damage_enemies_in_radius(global_position + aim * 44.0, radius, dmg, stun, 150.0)
 			_audio_manager.play_sfx("attack")
 
+	var heal_frac := ClassSkillCatalog.get_skill_heal_fraction(sid, lv)
+	if heal_frac > 0.0:
+		var restored := _apply_damage_based_skill_heal(total_damage_dealt, heal_frac)
+		if shape == "heal_aura":
+			_audio_manager.play_sfx("healing" if restored > 0 else "attack")
+	elif shape == "heal_aura":
+		_audio_manager.play_sfx("attack")
 
-func _damage_enemies_in_cone(origin: Vector2, dir: Vector2, radius: float, half_angle: float, damage: int, stun: float, knockback: float) -> void:
+
+func _apply_damage_based_skill_heal(total_damage_dealt: int, heal_frac: float) -> int:
+	if total_damage_dealt <= 0 or heal_frac <= 0.0:
+		return 0
+	var heal_amount := maxi(1, roundi(float(total_damage_dealt) * heal_frac))
+	var restored := restore_health(heal_amount)
+	if restored > 0:
+		_show_healing_effect()
+	return restored
+
+
+func _apply_skill_damage_to_enemy(
+	enemy: Node2D,
+	damage: int,
+	stun_duration: float = 0.0,
+	knockback_direction: Vector2 = Vector2.ZERO,
+	knockback_strength: float = 0.0
+) -> int:
+	if enemy == null or not is_instance_valid(enemy) or not enemy.has_method("take_damage"):
+		return 0
+	var applied_damage := maxi(1, damage)
+	var hp_before_var: Variant = enemy.get("health")
+	var has_health_prop := hp_before_var != null
+	var hp_before := int(hp_before_var) if has_health_prop else applied_damage
+	if has_health_prop and hp_before <= 0:
+		return 0
+	enemy.call("take_damage", applied_damage)
+	var dealt := applied_damage
+	if has_health_prop:
+		var hp_after := int(enemy.get("health")) if is_instance_valid(enemy) else 0
+		dealt = maxi(0, hp_before - hp_after)
+	if dealt > 0:
+		if stun_duration > 0.0 and is_instance_valid(enemy) and enemy.has_method("apply_stun"):
+			enemy.call("apply_stun", stun_duration)
+		if knockback_strength > 0.0 and is_instance_valid(enemy) and enemy.has_method("apply_knockback"):
+			enemy.call("apply_knockback", knockback_direction, knockback_strength)
+	return dealt
+
+
+func _damage_enemies_in_cone(origin: Vector2, dir: Vector2, radius: float, half_angle: float, damage: int, stun: float, knockback: float) -> int:
 	var safe_dir := dir.normalized() if dir.length_squared() > 0.01 else Vector2.DOWN
+	var total_damage_dealt := 0
 	for candidate in get_tree().get_nodes_in_group("enemies"):
 		var enemy := candidate as Node2D
 		if enemy == null or not enemy.is_visible_in_tree() or not enemy.has_method("take_damage"):
@@ -1182,11 +1283,9 @@ func _damage_enemies_in_cone(origin: Vector2, dir: Vector2, radius: float, half_
 		if dist > radius:
 			continue
 		if dist <= 36.0 or absf(safe_dir.angle_to(offset.normalized())) <= half_angle:
-			enemy.call("take_damage", maxi(1, damage))
-			if stun > 0.0 and enemy.has_method("apply_stun"):
-				enemy.call("apply_stun", stun)
-			if knockback > 0.0 and enemy.has_method("apply_knockback"):
-				enemy.call("apply_knockback", offset.normalized() if dist > 0.01 else safe_dir, knockback)
+			var kb_dir := offset.normalized() if dist > 0.01 else safe_dir
+			total_damage_dealt += _apply_skill_damage_to_enemy(enemy, damage, stun, kb_dir, knockback)
+	return total_damage_dealt
 
 
 func _resolve_skill_projectile_style(sid: String) -> String:
@@ -1380,6 +1479,7 @@ func _start_skill_dash(direction: Vector2, speed: float, duration: float, invuln
 	_skill_dash_time = duration
 	_skill_afterimage_timer = 0.0
 	_invulnerability_time = maxf(_invulnerability_time, invuln_duration)
+	_exit_transition_block_time = maxf(_exit_transition_block_time, duration + 0.25)
 
 
 func _play_directional_skill_vfx(anim_name: String, direction: Vector2, vfx_scale: Vector2) -> void:
@@ -1720,21 +1820,19 @@ func _damage_enemies_in_radius(
 	damage: int,
 	stun_duration: float,
 	knockback_strength: float = 0.0
-) -> void:
+) -> int:
 	var radius_squared := radius * radius
+	var total_damage_dealt := 0
 	for candidate in get_tree().get_nodes_in_group("enemies"):
 		var enemy := candidate as Node2D
 		if enemy == null or not enemy.is_visible_in_tree() or enemy.global_position.distance_squared_to(center) > radius_squared:
 			continue
 		if enemy.has_method("take_damage"):
-			enemy.call("take_damage", maxi(1, damage))
-			if stun_duration > 0.0 and enemy.has_method("apply_stun"):
-				enemy.call("apply_stun", stun_duration)
-			if knockback_strength > 0.0 and enemy.has_method("apply_knockback"):
-				var knockback_direction := enemy.global_position - center
-				if knockback_direction.length_squared() <= 0.01:
-					knockback_direction = _active_skill_aim_direction
-				enemy.call("apply_knockback", knockback_direction, knockback_strength)
+			var knockback_direction := enemy.global_position - center
+			if knockback_direction.length_squared() <= 0.01:
+				knockback_direction = _active_skill_aim_direction
+			total_damage_dealt += _apply_skill_damage_to_enemy(enemy, damage, stun_duration, knockback_direction, knockback_strength)
+	return total_damage_dealt
 
 
 func _on_skill_animation_finished() -> void:
@@ -2412,6 +2510,7 @@ func request_dodge() -> void:
 	_dodge_time = 0.18
 	_invulnerability_time = 0.34
 	_dodge_cooldown = DODGE_COOLDOWN_DURATION
+	_exit_transition_block_time = maxf(_exit_transition_block_time, _dodge_time + 0.25)
 	_update_dash_cooldown_indicator()
 	_play_action_animation(&"dodge")
 	dodge_started.emit()
@@ -2426,13 +2525,30 @@ func _update_dash_cooldown_indicator() -> void:
 		)
 
 
-func take_damage(amount: int) -> void:
+func is_dodging_or_invulnerable() -> bool:
+	return _invulnerability_time > 0.0 or _dodge_time > 0.0
+
+
+func notify_perfect_dodge() -> void:
+	if not is_alive:
+		return
+	_spawn_pickup_floating_text("PERFECT DODGE!", Color("74f6ff"))
+	if _audio_manager != null:
+		_audio_manager.play_sfx("skill_phantom_vault")
+	queue_redraw()
+
+
+func take_damage(amount: int, unblockable: bool = false) -> void:
 	if not is_alive or _invulnerability_time > 0.0 or amount <= 0:
 		return
 
 	if is_blocking():
-		_handle_shield_blocked_hit(amount)
-		return
+		if unblockable:
+			stop_block()
+			_spawn_pickup_floating_text("UNBLOCKABLE!", Color("ff7868"))
+		else:
+			_handle_shield_blocked_hit(amount)
+			return
 
 	var mitigated := maxi(1, roundi(float(amount) * (1.0 - damage_reduction)))
 	if _shield_points > 0:
@@ -2734,6 +2850,7 @@ func _physics_process(delta: float) -> void:
 			class_resource = minf(max_class_resource, class_resource + _resource_regen_per_sec * delta)
 			_emit_resource_state(false)
 	_dodge_cooldown = maxf(0.0, _dodge_cooldown - delta)
+	_exit_transition_block_time = maxf(0.0, _exit_transition_block_time - delta)
 	_update_dash_cooldown_indicator()
 	_invulnerability_time = maxf(0.0, _invulnerability_time - delta)
 	_block_impact_flash = maxf(0.0, _block_impact_flash - delta)
@@ -2839,6 +2956,7 @@ func _physics_process(delta: float) -> void:
 			queue_redraw()
 	_emit_block_state(false)
 
+	var was_dashing := _dodge_time > 0.0 or _skill_dash_time > 0.0
 	var speed_boost := 1.25 if _warcry_buff_time > 0.0 else 1.0
 	if _dodge_time > 0.0:
 		_dodge_time = maxf(0.0, _dodge_time - delta)
@@ -2868,6 +2986,8 @@ func _physics_process(delta: float) -> void:
 		velocity = movement * movement_speed * speed_boost
 
 	move_and_slide()
+	if was_dashing:
+		global_position = _clamp_mobility_position_to_room(global_position, true)
 	_update_facing_pose(delta)
 	_update_equipped_sprites()
 	_update_sprite_animation()
