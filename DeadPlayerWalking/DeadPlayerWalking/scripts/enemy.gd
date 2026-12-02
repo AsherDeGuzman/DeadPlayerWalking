@@ -401,7 +401,7 @@ func configure_player(
 	var rdef := ClassSkillCatalog.get_class_resource_def(_echo_class)
 	var raw_weapons: Variant = record.get("weapon_archetypes", [])
 	var class_ranged := bool(cdef.get("is_ranged", false))
-	var has_crossbow_weapon := typeof(raw_weapons) == TYPE_ARRAY and "warden_crossbow" in raw_weapons
+	var has_crossbow_weapon: bool = typeof(raw_weapons) == TYPE_ARRAY and (raw_weapons as Array).has("warden_crossbow")
 	_has_crossbow = bool(record.get("is_ranged", class_ranged or has_crossbow_weapon))
 	_echo_equipped_skills = ["", "", ""]
 	_echo_skill_levels.clear()
