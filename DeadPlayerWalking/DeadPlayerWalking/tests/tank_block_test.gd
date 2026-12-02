@@ -114,10 +114,55 @@ func _execute_assertions() -> void:
 	_expect(player.health == hp_before, "Standard shield block should negate 100% of enemy attack damage.")
 	_expect(player.get_block_stamina() < stam_before, "Standard block should drain guard stamina on hit.")
 
-	# 9. Repeated heavy blows trigger Guard Break while still blocking the breaking hit
+	# 9. Tank can basic attack while holding Shield Block without dropping guard
+	var enemy_scene := load("res://scenes/actors/basic_enemy.tscn") as PackedScene
+	_expect(enemy_scene != null, "Basic enemy scene should load for shield-attack test.")
+	if enemy_scene != null:
+		var enemy := enemy_scene.instantiate() as FacilityEnemy
+		arena.add_child(enemy)
+		await process_frame
+		enemy.set_physics_process(false)
+		enemy.max_health = 300
+		enemy.health = 300
+		player.global_position = Vector2(300.0, 300.0)
+		enemy.global_position = Vector2(370.0, 300.0)
+		player._block_stamina = 100.0
+		player._block_guard_break_time = 0.0
+		player._block_perfect_time = 0.0
+		player._invulnerability_time = 0.0
+		player._basic_attack_cooldown = 0.0
+		player._weapon_cooldowns[&"dungeon_edge"] = 0.0
+		player.set_touch_block_held(true)
+		player.set_touch_attack_held(true)
+		var enemy_hp_before := enemy.health
+		var tank_hp_before := player.health
+		var tank_windup := float(ClassSkillCatalog.get_class_def("tank")["attack_windup"])
+		# Step 1: physics_process raises block AND starts basic attack simultaneously
+		player._physics_process(0.02)
+		_expect(player.is_blocking(), "Tank should stay blocking when holding block and basic-attacking simultaneously.")
+		# Enemy strikes Tank mid-swing while Tank is blocking: shield absorbs 100% AND swing is not cancelled!
+		player._invulnerability_time = 0.0
+		player.take_damage(15)
+		_expect(player.health == tank_hp_before, "Tank shield should still block 100% damage while mid-basic-attack.")
+		_expect(player.is_blocking(), "Tank should remain blocking after absorbing a non-breaking hit during basic attack.")
+		# Finish windup so the Tank's basic attack lands while still blocking
+		player._physics_process(tank_windup + 0.02)
+		_expect(
+			enemy.health == enemy_hp_before - player.attack_damage,
+			"Tank basic attack while blocking should deal full %d damage to enemy (hp %d -> %d)." % [player.attack_damage, enemy_hp_before, enemy.health]
+		)
+		_expect(player.is_blocking(), "Tank should still be blocking after landing its basic attack.")
+		player.set_touch_attack_held(false)
+		player.set_touch_block_held(false)
+		enemy.queue_free()
+		await process_frame
+
+	# 10. Repeated heavy blows trigger Guard Break while still blocking the breaking hit
 	player._block_stamina = 10.0
 	player._block_perfect_time = 0.0
 	player._invulnerability_time = 0.0
+	if not player.is_blocking():
+		player.start_block()
 	player.take_damage(30)
 	_expect(player.health == hp_before, "The guard-breaking hit should still be absorbed by the shield.")
 	_expect(not player.is_blocking(), "Guard break should drop the active block stance.")

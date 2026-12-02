@@ -57,12 +57,12 @@ const TANK_BLOCK_VFX_SHEETS := {
 }
 const TANK_BLOCK_MAX_STAMINA := 100.0
 const TANK_BLOCK_PERFECT_WINDOW := 0.28
-const TANK_BLOCK_HOLD_DRAIN_PER_SEC := 6.0
+const TANK_BLOCK_HOLD_DRAIN_PER_SEC := 4.0
 const TANK_BLOCK_REGEN_PER_SEC := 34.0
 const TANK_BLOCK_REGEN_DELAY := 0.55
 const TANK_BLOCK_GUARD_BREAK_DURATION := 2.4
 const TANK_BLOCK_MIN_STAMINA_TO_RAISE := 12.0
-const TANK_BLOCK_MOVE_SPEED_MULTIPLIER := 0.50
+const TANK_BLOCK_MOVE_SPEED_MULTIPLIER := 0.62
 const TANK_PERFECT_PARRY_STUN_RADIUS := 135.0
 const TANK_PERFECT_PARRY_STUN_DURATION := 0.70
 const TANK_PERFECT_PARRY_KNOCKBACK := 210.0
@@ -633,8 +633,6 @@ func start_block() -> bool:
 		or is_casting_skill()
 	):
 		return false
-	_end_melee_attack()
-	_cancel_basic_attack()
 	_is_blocking = true
 	_block_perfect_time = TANK_BLOCK_PERFECT_WINDOW
 	_block_regen_delay = TANK_BLOCK_REGEN_DELAY
@@ -646,7 +644,8 @@ func start_block() -> bool:
 	_update_facing_direction()
 	if absf(_facing.x) > 0.08:
 		_last_horizontal_flip = _facing.x < 0.0
-	_play_action_animation(&"block_start")
+	if _basic_attack_windup_time <= 0.0 and not _melee_window_open:
+		_play_action_animation(&"block_start")
 	if _audio_manager != null:
 		_audio_manager.play_sfx("shield_raise")
 	_emit_block_state(true)
@@ -913,8 +912,6 @@ func request_attack() -> void:
 		or float(_weapon_cooldowns.get(weapon.weapon_id, 0.0)) > 0.0
 	):
 		return
-	if _is_blocking:
-		stop_block()
 
 	var atk_range := float(cdef.get("attack_range", weapon.projectile_range if is_ranged_class() else 120.0))
 	var aim_range := atk_range if is_ranged_class() else (atk_range + 48.0)
@@ -2646,7 +2643,8 @@ func _handle_shield_blocked_hit(amount: int) -> void:
 		_block_regen_delay = 0.0
 		_invulnerability_time = maxf(_invulnerability_time, 0.22)
 		_block_impact_flash = 0.28
-		_play_action_animation(&"block_impact")
+		if _basic_attack_windup_time <= 0.0 and not _melee_window_open:
+			_play_action_animation(&"block_impact")
 		_spawn_tank_block_vfx(&"parry", global_position + Vector2(0.0, -24.0), 0.0, Vector2.ONE * 0.92)
 		_apply_perfect_parry_counter(shield_dir)
 		if _audio_manager != null:
@@ -2674,7 +2672,8 @@ func _handle_shield_blocked_hit(amount: int) -> void:
 	else:
 		_invulnerability_time = maxf(_invulnerability_time, 0.14)
 		_block_impact_flash = 0.22
-		_play_action_animation(&"block_impact")
+		if _basic_attack_windup_time <= 0.0 and not _melee_window_open:
+			_play_action_animation(&"block_impact")
 		_spawn_tank_block_vfx(&"impact", vfx_origin, shield_dir.angle(), Vector2.ONE * 0.78)
 		if _audio_manager != null:
 			_audio_manager.play_sfx("shield_block")
@@ -3001,8 +3000,7 @@ func _physics_process(delta: float) -> void:
 
 	var block_action_pressed := InputMap.has_action("block") and Input.is_action_pressed("block")
 	var wants_block := can_block() and (block_action_pressed or _touch_block_held)
-	var attacking_now := Input.is_action_pressed("attack") or _touch_attack_held
-	if wants_block and not attacking_now:
+	if wants_block:
 		if not _is_blocking and _block_guard_break_time <= 0.0 and _block_stamina >= TANK_BLOCK_MIN_STAMINA_TO_RAISE:
 			start_block()
 	elif _is_blocking:
@@ -3049,10 +3047,10 @@ func _physics_process(delta: float) -> void:
 		velocity = movement * movement_speed * SKILL_FORESWING_MOVE_SPEED_MULT * speed_boost
 	elif _skill_cast_phase == &"backswing":
 		velocity = movement * movement_speed * SKILL_BACKSWING_MOVE_SPEED_MULT * speed_boost
-	elif _basic_attack_windup_time > 0.0 or _basic_attack_recovery_time > 0.0:
-		velocity = movement * movement_speed * BASIC_ATTACK_ACTIVE_MOVE_SPEED_MULT * speed_boost
 	elif _is_blocking:
 		velocity = movement * movement_speed * TANK_BLOCK_MOVE_SPEED_MULTIPLIER * speed_boost
+	elif _basic_attack_windup_time > 0.0 or _basic_attack_recovery_time > 0.0:
+		velocity = movement * movement_speed * BASIC_ATTACK_ACTIVE_MOVE_SPEED_MULT * speed_boost
 	else:
 		velocity = movement * movement_speed * speed_boost
 
