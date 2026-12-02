@@ -37,6 +37,8 @@ var _keyboard_movement := Vector2.ZERO
 var _potion_count := 0
 var _dash_cooldown_remaining := 0.0
 var _dash_cooldown_duration := 3.0
+var _attack_cooldown_remaining := 0.0
+var _attack_cooldown_duration := 0.54
 
 var _is_tank_class := false
 var _is_blocking := false
@@ -123,6 +125,19 @@ func set_dash_cooldown(remaining: float, duration: float) -> void:
 		return
 	_dash_cooldown_remaining = safe_remaining
 	_dash_cooldown_duration = safe_duration
+	queue_redraw()
+
+
+func set_attack_cooldown(remaining: float, duration: float) -> void:
+	var safe_duration := maxf(duration, 0.01)
+	var safe_remaining := clampf(remaining, 0.0, safe_duration)
+	if (
+		is_equal_approx(_attack_cooldown_remaining, safe_remaining)
+		and is_equal_approx(_attack_cooldown_duration, safe_duration)
+	):
+		return
+	_attack_cooldown_remaining = safe_remaining
+	_attack_cooldown_duration = safe_duration
 	queue_redraw()
 
 
@@ -515,6 +530,11 @@ func _draw_action(center: Vector2, radius: float, title: String, action: String,
 
 	if action == "dodge" and _dash_cooldown_remaining > 0.02:
 		_draw_dash_cooldown(center, draw_radius, font)
+	elif action == "attack" and _attack_cooldown_remaining > 0.02:
+		var atk_ratio := clampf(_attack_cooldown_remaining / _attack_cooldown_duration, 0.0, 1.0)
+		var ring_r := draw_radius * 0.85
+		draw_arc(center, ring_r, 0.0, TAU, 36, Color(0.05, 0.03, 0.045, 0.65), maxf(2.0, draw_radius * 0.065), true)
+		draw_arc(center, ring_r, -PI * 0.5, -PI * 0.5 + TAU * atk_ratio, 36, Color("ffe098"), maxf(2.0, draw_radius * 0.065), true)
 	_draw_action_label(center, radius, title, font)
 	if ACTION_KEY_HINTS.has(action):
 		_draw_key_pill(center + Vector2(-radius * 0.62, -radius * 0.72), ACTION_KEY_HINTS[action], radius, font)

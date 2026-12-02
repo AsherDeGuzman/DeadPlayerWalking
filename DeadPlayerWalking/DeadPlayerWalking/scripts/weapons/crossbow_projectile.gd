@@ -153,6 +153,8 @@ var _trail_base_width := 10.0
 var _scale_mult := 1.0
 var _pierce_remaining := 0
 var _hit_target_ids: Dictionary = {}
+var _on_target_hit: Callable = Callable()
+var _on_target_hit_triggered := false
 var _shadow_visuals := false
 var _phantom_visuals := false
 var _boss_rift_visuals := false
@@ -296,6 +298,8 @@ func configure(
 	target_group = project_group
 	_pierce_remaining = maxi(0, pierce_count)
 	_hit_target_ids.clear()
+	_on_target_hit = Callable()
+	_on_target_hit_triggered = false
 	set_collision_mask_value(1, target_group == &"player")
 	set_collision_mask_value(2, target_group == &"enemies")
 	set_collision_mask_value(3, true)
@@ -368,6 +372,11 @@ func reinitialize(
 
 func get_active_style() -> String:
 	return _style_id
+
+
+func set_on_target_hit(callback: Callable) -> void:
+	_on_target_hit = callback
+	_on_target_hit_triggered = false
 
 
 func set_projectile_style(style_id: String, scale_mult: float = 1.0, trail_override: Color = Color.TRANSPARENT) -> void:
@@ -561,6 +570,9 @@ func _on_body_entered(body: Node2D) -> void:
 	if did_hit_target:
 		_hit_target_ids[body_id] = true
 		body.call("take_damage", damage)
+		if not _on_target_hit_triggered and _on_target_hit.is_valid():
+			_on_target_hit_triggered = true
+			_on_target_hit.call()
 		if _pierce_remaining > 0:
 			_pierce_remaining -= 1
 			_spawn_pierce_impact_burst()
@@ -630,6 +642,8 @@ func _on_body_entered(body: Node2D) -> void:
 
 
 func _release() -> void:
+	_on_target_hit = Callable()
+	_on_target_hit_triggered = false
 	if _impact_tween != null and _impact_tween.is_running():
 		_impact_tween.kill()
 	_impact_tween = null

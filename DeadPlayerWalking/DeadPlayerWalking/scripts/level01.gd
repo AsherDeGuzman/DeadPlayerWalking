@@ -101,8 +101,16 @@ func _ready() -> void:
 		_player.combat_status_changed.connect(_hud.set_combat_status)
 	if _player.has_signal("block_state_changed") and _hud.has_method("set_block_state"):
 		_player.block_state_changed.connect(_hud.set_block_state)
+	if _player.has_signal("resource_changed") and _hud.has_method("set_class_resource"):
+		_player.resource_changed.connect(_hud.set_class_resource)
+	if _player.has_signal("resource_insufficient") and _hud.has_method("flash_insufficient_resource"):
+		_player.resource_insufficient.connect(_hud.flash_insufficient_resource)
+	if _player.has_signal("skill_cast_state_changed") and _hud.has_method("set_skill_cast_state"):
+		_player.skill_cast_state_changed.connect(_hud.set_skill_cast_state)
 	_player.position = Vector2(640.0, 610.0)
 	_hud.call("set_health", _player.health, _player.max_health)
+	if _hud.has_method("set_class_resource") and _player.has_method("get_class_resource"):
+		_hud.call("set_class_resource", _player.get_class_resource(), _player.get_max_class_resource(), _player.get_class_resource_name(), _player.get_class_resource_color())
 	_hud.call("set_potion_count", _player.potion_count)
 	_hud.call("set_weapon", _player.get_current_weapon_name(), _player.get_current_weapon_id())
 	_hud.call("set_skill_state", _player.get_current_weapon_id(), _player.get_skill_cooldowns())
@@ -174,6 +182,10 @@ func begin_run(
 		_hud.call("set_skill_unlocks", run_stats.get("skill_upgrades", {}))
 	if _hud.has_method("set_block_state") and _player.has_method("get_block_stamina"):
 		_hud.call("set_block_state", _player.is_blocking(), _player.get_block_stamina(), _player.get_block_max_stamina(), _player.is_guard_broken())
+	if _hud.has_method("set_class_resource") and _player.has_method("get_class_resource"):
+		_hud.call("set_class_resource", _player.get_class_resource(), _player.get_max_class_resource(), _player.get_class_resource_name(), _player.get_class_resource_color())
+	if _hud.has_method("set_skill_cast_state"):
+		_hud.call("set_skill_cast_state", &"", 0.0, 0.0, "")
 	_load_current_room()
 	_trigger_room_echo_revival_notice_if_any(0.42)
 

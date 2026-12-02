@@ -10,6 +10,9 @@ signal weapon_changed(display_name: String, weapon_id: StringName)
 signal potion_count_changed(count: int)
 signal combat_status_changed(shield_points: int, max_hp: int, buff_time: float)
 signal block_state_changed(is_blocking: bool, stamina: float, max_stamina: float, guard_broken: bool)
+signal resource_changed(current: float, maximum: float, resource_name: String, resource_color: Color)
+signal resource_insufficient(resource_name: String, required: float, current: float)
+signal skill_cast_state_changed(phase: StringName, remaining: float, duration: float, skill_id: String)
 
 const WEAPON_CONFIGS := [
 	preload("res://resources/weapons/dungeon_edge.tres"),
@@ -64,6 +67,10 @@ const TANK_PERFECT_PARRY_STUN_RADIUS := 135.0
 const TANK_PERFECT_PARRY_STUN_DURATION := 0.70
 const TANK_PERFECT_PARRY_KNOCKBACK := 210.0
 const TANK_PERFECT_PARRY_STAMINA_REFUND := 18.0
+const CLASS_RESOURCE_SPEND_REGEN_PAUSE := 0.35
+const SKILL_FORESWING_MOVE_SPEED_MULT := 0.30
+const SKILL_BACKSWING_MOVE_SPEED_MULT := 0.56
+const BASIC_ATTACK_ACTIVE_MOVE_SPEED_MULT := 0.72
 const CUSTOM_RIG_SCALE := Vector2(0.58, 0.58)
 const CUSTOM_RIG_POSITION := Vector2(0.0, -34.0)
 const TANK_SHIELD_BASH_SKILLS := [
@@ -352,6 +359,33 @@ var _buffered_skill_slot := -1
 var _buffered_skill_time := 0.0
 var _last_emitted_shield := -1
 var _last_emitted_buff_tenth := -1
+var class_resource: float = 100.0
+var max_class_resource: float = 100.0
+var _resource_id: String = "stamina"
+var _resource_name: String = "STAMINA"
+var _resource_short: String = "STA"
+var _resource_color: Color = Color("ff9e38")
+var _resource_regen_per_sec: float = 9.0
+var _resource_on_basic_attack: float = 10.0
+var _resource_on_basic_hit: float = 4.0
+var _resource_regen_pause_time: float = 0.0
+var _last_emitted_resource_key := ""
+var _low_resource_popup_cooldown: float = 0.0
+var _basic_attack_cooldown: float = 0.0
+var _basic_attack_delay_duration: float = 0.54
+var _basic_attack_windup_time: float = 0.0
+var _basic_attack_recovery_time: float = 0.0
+var _basic_attack_pending_ranged: bool = false
+var _basic_attack_pending_weapon: WeaponConfig = null
+var _basic_attack_hit_bonus_granted: bool = false
+var _skill_cast_phase: StringName = &""
+var _skill_cast_timer: float = 0.0
+var _skill_cast_foreswing_total: float = 0.0
+var _skill_cast_backswing_total: float = 0.0
+var _pending_skill_id: String = ""
+var _pending_skill_def: Dictionary = {}
+var _pending_skill_level: int = 1
+var _pending_skill_slot: int = -1
 
 @onready var _animated_sprite := $AnimatedSprite2D as AnimatedSprite2D
 @onready var _directional_sprite := $DirectionalSprite as AnimatedSprite2D
@@ -486,6 +520,27 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_buffered_skill_time = 0.0
 	_last_emitted_shield = -1
 	_last_emitted_buff_tenth = -1
+	var rdef := ClassSkillCatalog.get_class_resource_def(player_class)
+	_resource_id = str(rdef["id"])
+	_resource_name = str(rdef["name"])
+	_resource_short = str(rdef["short"])
+	_resource_color = rdef["color"] as Color
+	max_class_resource = maxf(1.0, float(rdef["max"]))
+	class_resource = max_class_resource
+	_resource_regen_per_sec = maxf(0.0, float(rdef["regen_per_sec"]))
+	_resource_on_basic_attack = maxf(0.0, float(rdef["on_basic_attack"]))
+	_resource_on_basic_hit = maxf(0.0, float(rdef["on_basic_hit"]))
+	_resource_regen_pause_time = 0.0
+	_last_emitted_resource_key = ""
+	_low_resource_popup_cooldown = 0.0
+	_basic_attack_delay_duration = maxf(0.12, float(cdef.get("attack_cooldown", 0.54)))
+	_basic_attack_cooldown = 0.0
+	_basic_attack_windup_time = 0.0
+	_basic_attack_recovery_time = 0.0
+	_basic_attack_pending_ranged = false
+	_basic_attack_pending_weapon = null
+	_basic_attack_hit_bonus_granted = false
+	_cancel_skill_cast(false)
 	combat_status_changed.emit(0, max_health, 0.0)
 	touch_controls = controls
 	_dodge_time = 0.0
@@ -505,8 +560,10 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	for weapon in WEAPON_CONFIGS:
 		_weapon_cooldowns[weapon.weapon_id] = 0.0
 	_update_reload_indicator()
+	_update_attack_cooldown_indicator()
 	_update_equipped_sprites()
 	health_changed.emit(health, max_health)
+	_emit_resource_state(true)
 	weapon_changed.emit(get_current_weapon_name(), get_current_weapon_id())
 	_emit_skill_state()
 
@@ -524,6 +581,8 @@ func set_controls_enabled(enabled: bool) -> void:
 		_buffered_skill_time = 0.0
 		velocity = Vector2.ZERO
 		_end_melee_attack()
+		_cancel_basic_attack()
+		_cancel_skill_cast(true)
 		_cancel_skill_animation()
 		queue_redraw()
 
@@ -565,10 +624,11 @@ func start_block() -> bool:
 		or _block_guard_break_time > 0.0
 		or _block_stamina < TANK_BLOCK_MIN_STAMINA_TO_RAISE
 		or _dodge_time > 0.0
-		or not _active_skill_id.is_empty()
+		or is_casting_skill()
 	):
 		return false
 	_end_melee_attack()
+	_cancel_basic_attack()
 	_is_blocking = true
 	_block_perfect_time = TANK_BLOCK_PERFECT_WINDOW
 	_block_regen_delay = TANK_BLOCK_REGEN_DELAY
@@ -632,13 +692,141 @@ func is_ranged_class() -> bool:
 	return bool(ClassSkillCatalog.get_class_def(player_class).get("is_ranged", false))
 
 
+func get_class_resource() -> float:
+	return class_resource
+
+
+func get_max_class_resource() -> float:
+	return max_class_resource
+
+
+func get_class_resource_id() -> String:
+	return _resource_id
+
+
+func get_class_resource_name() -> String:
+	return _resource_name
+
+
+func get_class_resource_color() -> Color:
+	return _resource_color
+
+
+func get_basic_attack_delay() -> float:
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	return maxf(0.12, float(cdef.get("attack_cooldown", _basic_attack_delay_duration)))
+
+
+func get_basic_attack_speed() -> float:
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	return maxf(0.1, float(cdef.get("attack_speed", 1.0 / get_basic_attack_delay())))
+
+
+func get_basic_attack_cooldown_remaining() -> float:
+	return _basic_attack_cooldown
+
+
+func is_casting_skill() -> bool:
+	return _skill_cast_phase != &"" or not _active_skill_id.is_empty()
+
+
+func get_skill_cast_phase() -> StringName:
+	return _skill_cast_phase
+
+
+func get_skill_cast_remaining() -> float:
+	return _skill_cast_timer
+
+
+func get_skill_resource_cost(skill_index: int) -> float:
+	if skill_index < 0 or skill_index >= equipped_skills.size():
+		return 0.0
+	var sid := equipped_skills[skill_index]
+	if sid.is_empty():
+		return 0.0
+	return ClassSkillCatalog.get_skill_resource_cost(sid)
+
+
+func can_afford_skill(skill_index: int) -> bool:
+	return class_resource + 0.001 >= get_skill_resource_cost(skill_index)
+
+
+func _emit_resource_state(force: bool = false) -> void:
+	var key := "%s|%d|%d" % [_resource_id, roundi(class_resource * 2.0), roundi(max_class_resource)]
+	if not force and key == _last_emitted_resource_key:
+		return
+	_last_emitted_resource_key = key
+	resource_changed.emit(class_resource, max_class_resource, _resource_name, _resource_color)
+
+
+func _gain_class_resource(amount: float) -> float:
+	if not is_alive or amount <= 0.0:
+		return 0.0
+	var before := class_resource
+	class_resource = minf(max_class_resource, class_resource + amount)
+	var gained := class_resource - before
+	if gained > 0.001:
+		_emit_resource_state(true)
+	return gained
+
+
+func _spend_class_resource(amount: float) -> bool:
+	if amount <= 0.0:
+		return true
+	if class_resource + 0.001 < amount:
+		return false
+	class_resource = maxf(0.0, class_resource - amount)
+	_resource_regen_pause_time = CLASS_RESOURCE_SPEND_REGEN_PAUSE
+	_emit_resource_state(true)
+	return true
+
+
+func _on_basic_projectile_hit_enemy() -> void:
+	if is_alive and _resource_on_basic_hit > 0.0:
+		_gain_class_resource(_resource_on_basic_hit)
+
+
+func _cancel_basic_attack() -> void:
+	_basic_attack_windup_time = 0.0
+	_basic_attack_recovery_time = 0.0
+	_basic_attack_pending_ranged = false
+	_basic_attack_pending_weapon = null
+	_basic_attack_hit_bonus_granted = false
+
+
+func _cancel_skill_cast(emit_signal: bool = true) -> void:
+	var was_casting := _skill_cast_phase != &""
+	_skill_cast_phase = &""
+	_skill_cast_timer = 0.0
+	_skill_cast_foreswing_total = 0.0
+	_skill_cast_backswing_total = 0.0
+	_pending_skill_id = ""
+	_pending_skill_def = {}
+	_pending_skill_level = 1
+	_pending_skill_slot = -1
+	if emit_signal and was_casting:
+		skill_cast_state_changed.emit(&"", 0.0, 0.0, "")
+
+
+func _update_attack_cooldown_indicator() -> void:
+	if touch_controls is TouchControls and touch_controls.has_method("set_attack_cooldown"):
+		(touch_controls as TouchControls).set_attack_cooldown(
+			_basic_attack_cooldown,
+			_basic_attack_delay_duration
+		)
+
+
 func request_attack() -> void:
 	var weapon := _current_weapon()
 	var cdef := ClassSkillCatalog.get_class_def(player_class)
 	if (
 		not controls_enabled
 		or not is_alive
-		or not _active_skill_id.is_empty()
+		or is_casting_skill()
+		or _dodge_time > 0.0
+		or _basic_attack_cooldown > 0.0
+		or _basic_attack_windup_time > 0.0
+		or _basic_attack_recovery_time > 0.0
 		or float(_weapon_cooldowns.get(weapon.weapon_id, 0.0)) > 0.0
 	):
 		return
@@ -655,14 +843,50 @@ func request_attack() -> void:
 	if not _play_action_animation(weapon.attack_animation):
 		return
 
-	var class_cd := float(cdef.get("attack_cooldown", weapon.cooldown))
-	if not is_ranged_class():
-		_weapon_cooldowns[weapon.weapon_id] = class_cd
+	var class_cd := get_basic_attack_delay()
+	var class_windup := maxf(0.03, float(cdef.get("attack_windup", weapon.windup_time)))
+	_basic_attack_delay_duration = class_cd
+	_basic_attack_cooldown = class_cd
+	_weapon_cooldowns[weapon.weapon_id] = class_cd
+	_basic_attack_windup_time = class_windup
+	_basic_attack_recovery_time = 0.0
+	_basic_attack_pending_ranged = is_ranged_class()
+	_basic_attack_pending_weapon = weapon
+	_basic_attack_hit_bonus_granted = false
+	if not _basic_attack_pending_ranged:
 		_start_melee_attack(weapon)
-	else:
+	_update_reload_indicator()
+	_update_attack_cooldown_indicator()
+	queue_redraw()
+
+
+func _release_basic_attack() -> void:
+	var weapon := _basic_attack_pending_weapon if _basic_attack_pending_weapon != null else _current_weapon()
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	var recovery := maxf(0.05, float(cdef.get("attack_recovery", 0.12)))
+	var was_ranged := _basic_attack_pending_ranged
+	_basic_attack_pending_weapon = null
+	_basic_attack_pending_ranged = false
+	_basic_attack_recovery_time = recovery
+	if not is_alive or not controls_enabled:
+		return
+	if was_ranged:
+		var atk_range := float(cdef.get("attack_range", weapon.projectile_range))
+		var aim_target := _get_auto_aim_target(atk_range, true)
+		if aim_target != null:
+			var to_target := aim_target.global_position - global_position
+			if to_target.length_squared() > 0.01:
+				_facing = to_target.normalized()
+				_update_facing_direction()
 		_fire_projectile(weapon)
-		_weapon_cooldowns[weapon.weapon_id] = class_cd
-		_update_reload_indicator()
+	else:
+		_melee_window_open = true
+		_melee_active_time = weapon.active_time
+		_update_melee_hitbox_transform(weapon)
+		_melee_hitbox.set_deferred("monitoring", true)
+		_show_slash_effect()
+		_apply_melee_cone_hits()
+	_gain_class_resource(_resource_on_basic_attack)
 	attack_performed.emit()
 	queue_redraw()
 
@@ -684,7 +908,7 @@ func activate_skill(skill_index: int) -> bool:
 	if (
 		not controls_enabled
 		or not is_alive
-		or not _active_skill_id.is_empty()
+		or is_casting_skill()
 		or _dodge_time > 0.0
 		or skill_index < 0
 		or skill_index >= ClassSkillCatalog.EQUIP_SLOT_COUNT
@@ -701,9 +925,19 @@ func activate_skill(skill_index: int) -> bool:
 	var lv := maxi(1, int(_skill_upgrade_levels.get(sid, 0)))
 	if int(_skill_upgrade_levels.get(sid, 0)) <= 0:
 		return false
+	var cost := ClassSkillCatalog.get_skill_resource_cost(sid)
+	if class_resource + 0.001 < cost:
+		resource_insufficient.emit(_resource_name, cost, class_resource)
+		if _low_resource_popup_cooldown <= 0.0:
+			_low_resource_popup_cooldown = 0.55
+			_spawn_pickup_floating_text("LOW %s!" % _resource_name, Color("ff7888"))
+		return false
 	if _is_blocking:
 		stop_block()
 	_end_melee_attack()
+	_cancel_basic_attack()
+
+	_spend_class_resource(cost)
 
 	var base_cd := maxf(0.8, float(sdef.get("cooldown", 4.5)))
 	var eff_cd := maxf(1.0, base_cd * (1.0 - float(lv - 1) * 0.05))
@@ -719,9 +953,49 @@ func activate_skill(skill_index: int) -> bool:
 	_facing = _active_skill_aim_direction
 	_update_facing_direction()
 
-	_execute_class_skill(sid, sdef, lv)
+	var foreswing := ClassSkillCatalog.get_skill_foreswing(sid)
+	var backswing := ClassSkillCatalog.get_skill_backswing(sid)
+	_skill_cast_phase = &"foreswing"
+	_skill_cast_timer = foreswing
+	_skill_cast_foreswing_total = foreswing
+	_skill_cast_backswing_total = backswing
+	_pending_skill_id = sid
+	_pending_skill_def = sdef
+	_pending_skill_level = lv
+	_pending_skill_slot = skill_index
+	_play_class_skill_cast_animation(sid)
+	skill_cast_state_changed.emit(&"foreswing", foreswing, foreswing, sid)
 	_emit_skill_state()
+	queue_redraw()
 	return true
+
+
+func _play_class_skill_cast_animation(sid: String) -> void:
+	if player_class == "mage":
+		_play_action_animation(&"skill_cast")
+	elif player_class == "tank":
+		var tank_anim: StringName = &"shield_bash" if TANK_SHIELD_BASH_SKILLS.has(sid) else &"skill_cast"
+		_play_action_animation(tank_anim)
+	else:
+		_play_action_animation(&"ranged_attack" if is_ranged_class() else &"melee_attack")
+
+
+func _finish_skill_foreswing() -> void:
+	var sid := _pending_skill_id
+	var sdef := _pending_skill_def
+	var lv := _pending_skill_level
+	if not sid.is_empty() and not sdef.is_empty():
+		var shape := str(sdef.get("shape", "cleave_arc"))
+		if shape != "dash_slash" and shape != "dash_back_volley":
+			var auto_range := maxf(460.0, float(sdef.get("radius", 220.0)) * 2.2)
+			_active_skill_aim_direction = _get_auto_aim_direction(auto_range, shape in ["projectile_pierce", "projectile_volley"])
+			_facing = _active_skill_aim_direction
+			_update_facing_direction()
+		_execute_class_skill(sid, sdef, lv)
+	_skill_cast_phase = &"backswing"
+	_skill_cast_timer = _skill_cast_backswing_total
+	skill_cast_state_changed.emit(&"backswing", _skill_cast_timer, _skill_cast_backswing_total, sid)
+	queue_redraw()
 
 
 func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
@@ -739,13 +1013,6 @@ func _execute_class_skill(sid: String, sdef: Dictionary, lv: int) -> void:
 	var c2: Color = sdef.get("secondary", Color("ffe0a8"))
 	var aim := _active_skill_aim_direction
 
-	if player_class == "mage":
-		_play_action_animation(&"skill_cast")
-	elif player_class == "tank":
-		var tank_anim: StringName = &"shield_bash" if TANK_SHIELD_BASH_SKILLS.has(sid) else &"skill_cast"
-		_play_action_animation(tank_anim)
-	else:
-		_play_action_animation(&"ranged_attack" if is_ranged_class() else &"melee_attack")
 	_spawn_pickup_floating_text(str(sdef.get("name", "")), c2)
 
 	match shape:
@@ -1594,7 +1861,7 @@ func _start_melee_attack(weapon: WeaponConfig) -> void:
 	_melee_window_open = false
 	var buff_mult := 1.35 if _warcry_buff_time > 0.0 else 1.0
 	_melee_damage = maxi(1, roundi(attack_damage * weapon.damage_multiplier * _sword_damage_multiplier * buff_mult))
-	_melee_windup_time = weapon.windup_time
+	_melee_windup_time = 0.0
 	_melee_active_time = 0.0
 	var class_reach := _get_melee_attack_range()
 	if _melee_shape != null:
@@ -1603,7 +1870,6 @@ func _start_melee_attack(weapon: WeaponConfig) -> void:
 		_melee_shape.height = maxf(class_reach, radius * 2.0)
 	_update_melee_hitbox_transform(weapon)
 	_melee_hitbox.set_deferred("monitoring", false)
-	_show_slash_effect()
 
 
 func _get_melee_attack_range() -> float:
@@ -1643,6 +1909,9 @@ func _apply_melee_cone_hits() -> void:
 		if dist <= 34.0 or absf(dir.angle_to(offset.normalized())) <= half_arc:
 			_melee_hit_targets[body_id] = true
 			body.call("take_damage", _melee_damage)
+			if not _basic_attack_hit_bonus_granted and _resource_on_basic_hit > 0.0:
+				_basic_attack_hit_bonus_granted = true
+				_gain_class_resource(_resource_on_basic_hit)
 			if _audio_manager != null:
 				_audio_manager.play_sfx("melee_impact")
 			_show_impact_effect(_melee_impact_effect, to_local(body.global_position), 0.05)
@@ -1944,6 +2213,8 @@ func _fire_projectile(weapon: WeaponConfig) -> void:
 	)
 	if projectile != null:
 		projectile.global_position = global_position + _facing * 30.0
+		if projectile.has_method("set_on_target_hit"):
+			projectile.call("set_on_target_hit", Callable(self, "_on_basic_projectile_hit_enemy"))
 		if player_class == "mage" and projectile.has_method("set_projectile_style"):
 			projectile.call("set_projectile_style", "arcane_orb", 1.05)
 		elif player_class == "marksman" and projectile.has_method("set_projectile_style"):
@@ -1980,10 +2251,11 @@ func _configure_reload_indicator() -> void:
 func _update_reload_indicator() -> void:
 	if _reload_indicator == null:
 		return
-	var reload_time := float(_weapon_cooldowns.get(&"warden_crossbow", 0.0))
-	_reload_indicator.visible = reload_time > 0.0
+	var reload_time := _basic_attack_cooldown if is_ranged_class() else 0.0
+	var denom := maxf(0.1, _basic_attack_delay_duration)
+	_reload_indicator.visible = reload_time > 0.01
 	_reload_indicator.value = clampf(
-		reload_time / CROSSBOW_RELOAD_DURATION * 100.0,
+		reload_time / denom * 100.0,
 		0.0,
 		100.0
 	)
@@ -2081,6 +2353,9 @@ func _on_melee_hitbox_body_entered(body: Node2D) -> void:
 		return
 	_melee_hit_targets[body_id] = true
 	body.call("take_damage", _melee_damage)
+	if not _basic_attack_hit_bonus_granted and _resource_on_basic_hit > 0.0:
+		_basic_attack_hit_bonus_granted = true
+		_gain_class_resource(_resource_on_basic_hit)
 	_audio_manager.play_sfx("melee_impact")
 	_show_impact_effect(_melee_impact_effect, to_local(body.global_position), 0.045)
 
@@ -2123,10 +2398,12 @@ func _show_impact_effect(effect: Sprite2D, offset: Vector2, sprite_scale: float)
 
 
 func request_dodge() -> void:
-	if not controls_enabled or not is_alive or not _active_skill_id.is_empty() or _dodge_cooldown > 0.0:
+	if not controls_enabled or not is_alive or is_casting_skill() or _dodge_cooldown > 0.0:
 		return
 	if _is_blocking:
 		stop_block()
+	_end_melee_attack()
+	_cancel_basic_attack()
 
 	var direction := _movement_input()
 	if direction.length_squared() < 0.01:
@@ -2169,12 +2446,14 @@ func take_damage(amount: int) -> void:
 
 	health = maxi(0, health - mitigated)
 	_end_melee_attack()
+	_cancel_basic_attack()
 	_cancel_skill_animation()
 	health_changed.emit(health, max_health)
 	_spawn_pickup_floating_text("-%d" % mitigated, Color("ff5c72"))
 	_show_damage_effect()
 	queue_redraw()
 	if health == 0:
+		_cancel_skill_cast(true)
 		is_alive = false
 		velocity = Vector2.ZERO
 		controls_enabled = false
@@ -2182,7 +2461,8 @@ func take_damage(amount: int) -> void:
 		if not _death_signal_pending:
 			player_died.emit()
 	else:
-		_play_action_animation(&"hurt")
+		if not is_casting_skill():
+			_play_action_animation(&"hurt")
 
 
 func _handle_shield_blocked_hit(amount: int) -> void:
@@ -2401,6 +2681,29 @@ func _physics_process(delta: float) -> void:
 		set_locked_target(null)
 	for weapon_id in _weapon_cooldowns:
 		_weapon_cooldowns[weapon_id] = maxf(0.0, float(_weapon_cooldowns[weapon_id]) - delta)
+	if _basic_attack_cooldown > 0.0:
+		_basic_attack_cooldown = maxf(0.0, _basic_attack_cooldown - delta)
+	if _basic_attack_windup_time > 0.0:
+		_basic_attack_windup_time = maxf(0.0, _basic_attack_windup_time - delta)
+		if _basic_attack_windup_time <= 0.0:
+			_release_basic_attack()
+	if _basic_attack_recovery_time > 0.0:
+		_basic_attack_recovery_time = maxf(0.0, _basic_attack_recovery_time - delta)
+	if _low_resource_popup_cooldown > 0.0:
+		_low_resource_popup_cooldown = maxf(0.0, _low_resource_popup_cooldown - delta)
+	if _skill_cast_phase != &"":
+		_skill_cast_timer = maxf(0.0, _skill_cast_timer - delta)
+		if _skill_cast_phase == &"foreswing":
+			if _skill_cast_timer <= 0.0:
+				_finish_skill_foreswing()
+			else:
+				skill_cast_state_changed.emit(&"foreswing", _skill_cast_timer, _skill_cast_foreswing_total, _pending_skill_id)
+		elif _skill_cast_phase == &"backswing":
+			if _skill_cast_timer <= 0.0:
+				_cancel_skill_cast(true)
+			else:
+				skill_cast_state_changed.emit(&"backswing", _skill_cast_timer, _skill_cast_backswing_total, _pending_skill_id)
+		queue_redraw()
 	var skill_cooldown_changed := false
 	for skill_index in range(_slot_cooldowns.size()):
 		var prev_cd := float(_slot_cooldowns[skill_index])
@@ -2411,6 +2714,7 @@ func _physics_process(delta: float) -> void:
 	if skill_cooldown_changed:
 		_emit_skill_state()
 	_update_reload_indicator()
+	_update_attack_cooldown_indicator()
 	if _melee_windup_time > 0.0:
 		_melee_windup_time = maxf(0.0, _melee_windup_time - delta)
 		if _melee_windup_time == 0.0 and controls_enabled and is_alive:
@@ -2423,6 +2727,12 @@ func _physics_process(delta: float) -> void:
 		_melee_active_time = maxf(0.0, _melee_active_time - delta)
 		if _melee_active_time == 0.0:
 			_end_melee_attack()
+	if is_alive and controls_enabled:
+		if _resource_regen_pause_time > 0.0:
+			_resource_regen_pause_time = maxf(0.0, _resource_regen_pause_time - delta)
+		elif class_resource < max_class_resource and _resource_regen_per_sec > 0.0:
+			class_resource = minf(max_class_resource, class_resource + _resource_regen_per_sec * delta)
+			_emit_resource_state(false)
 	_dodge_cooldown = maxf(0.0, _dodge_cooldown - delta)
 	_update_dash_cooldown_indicator()
 	_invulnerability_time = maxf(0.0, _invulnerability_time - delta)
@@ -2469,7 +2779,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var movement := _movement_input()
-	if movement.length_squared() > 0.01 and _active_skill_id.is_empty():
+	if movement.length_squared() > 0.01 and not is_casting_skill():
 		_facing = movement.normalized()
 
 	if Input.is_action_just_pressed("dodge"):
@@ -2486,7 +2796,7 @@ func _physics_process(delta: float) -> void:
 
 	if _buffered_dodge_time > 0.0:
 		_buffered_dodge_time = maxf(0.0, _buffered_dodge_time - delta)
-		if _active_skill_id.is_empty() and _dodge_cooldown <= 0.0:
+		if not is_casting_skill() and _dodge_cooldown <= 0.0:
 			_buffered_dodge_time = 0.0
 			request_dodge()
 
@@ -2546,6 +2856,12 @@ func _physics_process(delta: float) -> void:
 	elif not _active_skill_id.is_empty():
 		var skill_move_factor := 0.45 if _active_skill_id == &"spinning_blade" else 0.18
 		velocity = movement * movement_speed * skill_move_factor * speed_boost
+	elif _skill_cast_phase == &"foreswing":
+		velocity = movement * movement_speed * SKILL_FORESWING_MOVE_SPEED_MULT * speed_boost
+	elif _skill_cast_phase == &"backswing":
+		velocity = movement * movement_speed * SKILL_BACKSWING_MOVE_SPEED_MULT * speed_boost
+	elif _basic_attack_windup_time > 0.0 or _basic_attack_recovery_time > 0.0:
+		velocity = movement * movement_speed * BASIC_ATTACK_ACTIVE_MOVE_SPEED_MULT * speed_boost
 	elif _is_blocking:
 		velocity = movement * movement_speed * TANK_BLOCK_MOVE_SPEED_MULTIPLIER * speed_boost
 	else:
@@ -2998,6 +3314,17 @@ func _draw() -> void:
 		draw_arc(Vector2(0.0, -24.0), 40.0, 0.0, TAU, 36, Color(0.45, 1.0, 0.72, 0.65), 2.5, true)
 	if _dodge_time > 0.0:
 		draw_arc(Vector2.ZERO, 25, 0.0, TAU, 28, Color(0.43, 0.9, 0.78, 0.8), 2.0, true)
+	if _skill_cast_phase != &"" and is_alive:
+		var cast_color: Color = _pending_skill_def.get("color", _resource_color) as Color
+		var cast_glow: Color = _pending_skill_def.get("secondary", Color.WHITE) as Color
+		if _skill_cast_phase == &"foreswing":
+			var progress := 1.0 - clampf(_skill_cast_timer / maxf(_skill_cast_foreswing_total, 0.01), 0.0, 1.0)
+			var ring_r := lerpf(38.0, 22.0, progress)
+			draw_arc(Vector2(0.0, -24.0), ring_r, -PI * 0.5, -PI * 0.5 + TAU * progress, 32, Color(cast_glow.r, cast_glow.g, cast_glow.b, 0.88), 3.0, true)
+			draw_circle(Vector2(0.0, -24.0), lerpf(10.0, 24.0, progress), Color(cast_color.r, cast_color.g, cast_color.b, 0.18 + progress * 0.18))
+		elif _skill_cast_phase == &"backswing":
+			var rem_frac := clampf(_skill_cast_timer / maxf(_skill_cast_backswing_total, 0.01), 0.0, 1.0)
+			draw_arc(Vector2(0.0, -24.0), lerpf(36.0, 26.0, rem_frac), -PI * 0.5, -PI * 0.5 + TAU * rem_frac, 28, Color(cast_color.r, cast_color.g, cast_color.b, 0.45 * rem_frac), 2.2, true)
 	if _pickup_anim_time > 0.0:
 		var progress := 1.0 - (_pickup_anim_time / maxf(_pickup_anim_duration, 0.01))
 		var fade := 1.0 - progress

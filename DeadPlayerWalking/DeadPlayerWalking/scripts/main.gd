@@ -1419,13 +1419,18 @@ func _show_skills_window(return_target: String = "") -> void:
 		_add_label(insp, str(sel_def["name"]), Vector2(104, 34), Vector2(240, 26), 16, Color("f8f2ea"))
 		var rank_str := ("RANK  LV.%d / 5" % sel_lv) if sel_unlocked else "LOCKED — SUMMON IN GACHA"
 		_add_label(insp, rank_str, Vector2(104, 60), Vector2(240, 18), 11, Color("86d6ff") if sel_unlocked else Color("e88496"))
-		_add_label(insp, "CD: %.1fs  ·  DMG x%.2f" % [cur_cd, cur_mult], Vector2(104, 80), Vector2(240, 18), 10, Color("d8c6b8"))
+		var sel_rdef := ClassSkillCatalog.get_class_resource_def(str(sel_def.get("class_id", "swordsman")))
+		var sel_rcost := roundi(ClassSkillCatalog.get_skill_resource_cost(_selected_skill_id))
+		var sel_fore := ClassSkillCatalog.get_skill_foreswing(_selected_skill_id)
+		var sel_back := ClassSkillCatalog.get_skill_backswing(_selected_skill_id)
+		_add_label(insp, "CD: %.1fs · DMG x%.2f · %d %s" % [cur_cd, cur_mult, sel_rcost, str(sel_rdef["short"])], Vector2(104, 78), Vector2(240, 16), 10, Color("d8c6b8"))
+		_add_label(insp, "CAST %.2fs · REC %.2fs" % [sel_fore, sel_back], Vector2(104, 94), Vector2(240, 15), 9, Color("b8a8c2"))
 		if sel_unlocked and not sel_maxed:
 			var next_mult := base_mult * (1.0 + float(sel_lv) * 0.12)
 			var next_cd := maxf(1.0, base_cd * (1.0 - float(sel_lv) * 0.05))
-			_add_label(insp, "NEXT LV.%d: x%.2f DMG · %.1fs CD" % [sel_lv + 1, next_mult, next_cd], Vector2(104, 98), Vector2(240, 16), 9, Color("98f0b8"))
+			_add_label(insp, "NEXT LV.%d: x%.2f DMG · %.1fs CD" % [sel_lv + 1, next_mult, next_cd], Vector2(104, 108), Vector2(240, 14), 9, Color("98f0b8"))
 
-		var desc_lbl := _add_label(insp, str(sel_def["description"]), Vector2(14, 122), Vector2(330, 54), 12, Color("d8ced8"))
+		var desc_lbl := _add_label(insp, str(sel_def["description"]), Vector2(14, 126), Vector2(330, 50), 12, Color("d8ced8"))
 		desc_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 		var shard_tex_i := load(ClassSkillCatalog.SHARD_ICON_PATH) as Texture2D
@@ -3390,11 +3395,12 @@ func _show_class_picker_modal(username: String) -> void:
 		_add_label(ccard, str(cdef["name"]), Vector2(12, 108), Vector2(card_w - 24.0, 24), 18, secondary, HORIZONTAL_ALIGNMENT_CENTER)
 		_add_label(ccard, "%s  ·  %s" % [str(cdef["title"]), str(cdef["weapon_name"])], Vector2(12, 132), Vector2(card_w - 24.0, 16), 9, accent, HORIZONTAL_ALIGNMENT_CENTER)
 
-		var stats_text := "HP: %d     ATK: %d\nSPD: %d    DEF: %d%%" % [
+		var stats_text := "HP: %d  ATK: %d  DEF: %d%%\nASPD: %.2f/s  ·  %s" % [
 			int(cdef["base_health"]),
 			int(cdef["base_damage"]),
-			int(cdef["base_speed"]),
 			roundi(float(cdef["damage_reduction"]) * 100.0),
+			float(cdef.get("attack_speed", 1.8)),
+			str(cdef.get("resource_name", "STAMINA")),
 		]
 		var stat_box := ColorRect.new()
 		stat_box.position = Vector2(14, 152)

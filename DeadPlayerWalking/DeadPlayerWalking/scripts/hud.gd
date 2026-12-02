@@ -123,6 +123,27 @@ var _guidance_arrow: TextureRect
 var _guidance_label: Label
 var _guidance_pulse_time := 0.0
 var _skill_lock_icons: Array[TextureRect] = []
+var _skill_cost_labels: Array[Label] = []
+var _resource_panel: Panel
+var _resource_track: ColorRect
+var _resource_fill: ColorRect
+var _resource_sheen: ColorRect
+var _resource_name_label: Label
+var _resource_value_label: Label
+var _resource_current := 100.0
+var _resource_max := 100.0
+var _resource_name := "STAMINA"
+var _resource_color := Color("ff9e38")
+var _resource_flash_alpha := 0.0
+var _resource_error_flash := 0.0
+var _cast_panel: Panel
+var _cast_track: ColorRect
+var _cast_fill: ColorRect
+var _cast_label: Label
+var _cast_phase: StringName = &""
+var _cast_remaining := 0.0
+var _cast_duration := 0.0
+var _cast_skill_id := ""
 
 @onready var _floor_transition := $UI/Screen/FloorTransition as FloorCutsceneController
 
@@ -197,6 +218,45 @@ func _build_top_left_vitals_overlay() -> void:
 	_health_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	_apply_label_shadow(_health_label, Color(0.0, 0.0, 0.0, 0.92), 1)
 	_hud_root.add_child(_health_label)
+
+	_resource_panel = Panel.new()
+	_resource_panel.name = "ClassResourcePanel"
+	_resource_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var res_style := StyleBoxFlat.new()
+	res_style.bg_color = Color(0.055, 0.036, 0.062, 0.92)
+	res_style.border_color = Color("ff9e38")
+	res_style.set_border_width_all(1)
+	res_style.set_corner_radius_all(4)
+	_resource_panel.add_theme_stylebox_override("panel", res_style)
+	_hud_root.add_child(_resource_panel)
+
+	_resource_track = ColorRect.new()
+	_resource_track.name = "ResourceTrack"
+	_resource_track.color = Color("2a1a10")
+	_resource_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resource_panel.add_child(_resource_track)
+
+	_resource_fill = ColorRect.new()
+	_resource_fill.name = "ResourceFill"
+	_resource_fill.color = Color("ff9e38")
+	_resource_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resource_panel.add_child(_resource_fill)
+
+	_resource_sheen = ColorRect.new()
+	_resource_sheen.name = "ResourceSheen"
+	_resource_sheen.color = Color(1.0, 1.0, 1.0, 0.24)
+	_resource_sheen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_resource_panel.add_child(_resource_sheen)
+
+	_resource_name_label = _create_hud_value("ResourceNameLabel", "STAMINA", 9, Color("ffe8c2"))
+	_resource_name_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_apply_label_shadow(_resource_name_label, Color(0.0, 0.0, 0.0, 0.94), 1)
+	_resource_panel.add_child(_resource_name_label)
+
+	_resource_value_label = _create_hud_value("ResourceValueLabel", "100 / 100", 9, Color("fff7e8"))
+	_resource_value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_apply_label_shadow(_resource_value_label, Color(0.0, 0.0, 0.0, 0.94), 1)
+	_resource_panel.add_child(_resource_value_label)
 
 	_combat_status_label = _create_hud_value("CombatStatusValue", "", 11, Color("8ce8ff"))
 	_combat_status_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
@@ -561,6 +621,92 @@ func set_block_state(is_blocking: bool, stamina: float, max_stamina: float, guar
 	_refresh_guard_bar_visuals()
 
 
+func set_class_resource(current: float, maximum: float, resource_name: String, resource_color: Color) -> void:
+	var prev := _resource_current
+	_resource_max = maxf(1.0, maximum)
+	_resource_current = clampf(current, 0.0, _resource_max)
+	if not resource_name.is_empty():
+		_resource_name = resource_name
+	_resource_color = resource_color
+	if _resource_current > prev + 1.5:
+		_resource_flash_alpha = 0.72
+	_refresh_resource_bar_visuals()
+	_update_skill_cooldown_visuals()
+
+
+func flash_insufficient_resource(_resource_name_str: String, _required: float, _current: float) -> void:
+	_resource_error_flash = 0.85
+	_refresh_resource_bar_visuals()
+
+
+func _refresh_resource_bar_visuals() -> void:
+	if _resource_panel == null:
+		return
+	var rdef := ClassSkillCatalog.get_class_resource_def(_player_class)
+	var track_col: Color = rdef.get("track", Color("24161e")) as Color
+	var glow_col: Color = rdef.get("glow", Color.WHITE) as Color
+	var ratio := clampf(_resource_current / maxf(_resource_max, 1.0), 0.0, 1.0)
+	var fill_col := _resource_color
+	if _resource_error_flash > 0.01:
+		fill_col = fill_col.lerp(Color("ff3a54"), _resource_error_flash)
+	elif _resource_flash_alpha > 0.01:
+		fill_col = fill_col.lerp(glow_col, _resource_flash_alpha * 0.65)
+	if _resource_track != null:
+		_resource_track.color = track_col
+	if _resource_fill != null:
+		_resource_fill.color = fill_col
+		_resource_fill.size.x = _resource_track.size.x * ratio
+	if _resource_sheen != null:
+		_resource_sheen.size.x = _resource_track.size.x * ratio
+		_resource_sheen.color = Color(1.0, 1.0, 1.0, 0.24 + _resource_flash_alpha * 0.35)
+	var style := _resource_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	if style != null:
+		style.border_color = Color("ff4460") if _resource_error_flash > 0.1 else _resource_color.darkened(0.12)
+	if _resource_name_label != null:
+		_resource_name_label.text = _resource_name
+		_resource_name_label.add_theme_color_override("font_color", Color("ff98a4") if _resource_error_flash > 0.1 else glow_col)
+	if _resource_value_label != null:
+		_resource_value_label.text = "%d / %d" % [floori(_resource_current + 0.05), roundi(_resource_max)]
+		_resource_value_label.add_theme_color_override("font_color", Color("ffd0d8") if _resource_error_flash > 0.1 else Color("fff8ec"))
+
+
+func set_skill_cast_state(phase: StringName, remaining: float, duration: float, skill_id: String) -> void:
+	_cast_phase = phase
+	_cast_remaining = maxf(0.0, remaining)
+	_cast_duration = maxf(0.01, duration)
+	_cast_skill_id = skill_id
+	_refresh_skill_cast_bar()
+
+
+func _refresh_skill_cast_bar() -> void:
+	if _cast_panel == null or _cast_track == null or _cast_fill == null or _cast_label == null:
+		return
+	if _cast_phase == &"" or _cast_remaining <= 0.001:
+		_cast_panel.visible = false
+		return
+	_cast_panel.visible = true
+	var sdef := ClassSkillCatalog.get_skill_def(_cast_skill_id)
+	var skill_title := str(sdef.get("name", "SKILL"))
+	var skill_col: Color = sdef.get("color", _resource_color) as Color
+	var style := _cast_panel.get_theme_stylebox("panel") as StyleBoxFlat
+	var frac := clampf(_cast_remaining / maxf(_cast_duration, 0.01), 0.0, 1.0)
+	if _cast_phase == &"foreswing":
+		var progress := 1.0 - frac
+		_cast_fill.color = skill_col.lightened(0.18)
+		_cast_fill.size.x = _cast_track.size.x * progress
+		_cast_label.text = "CASTING  %s" % skill_title
+		_cast_label.add_theme_color_override("font_color", Color("fff6e4"))
+		if style != null:
+			style.border_color = skill_col
+	else:
+		_cast_fill.color = Color("b08a66")
+		_cast_fill.size.x = _cast_track.size.x * frac
+		_cast_label.text = "RECOVERY  %.2fs" % _cast_remaining
+		_cast_label.add_theme_color_override("font_color", Color("e4d4c2"))
+		if style != null:
+			style.border_color = Color("7c6050")
+
+
 func _refresh_guard_bar_visuals() -> void:
 	if _guard_panel == null:
 		return
@@ -648,6 +794,36 @@ func _build_skill_bar() -> void:
 	_skill_bar.add_child(_skill_bar_frame)
 	_update_skill_bar_theme()
 
+	_cast_panel = Panel.new()
+	_cast_panel.name = "SkillCastPanel"
+	_cast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cast_panel.visible = false
+	var cast_style := StyleBoxFlat.new()
+	cast_style.bg_color = Color(0.05, 0.032, 0.056, 0.94)
+	cast_style.border_color = Color("ffd048")
+	cast_style.set_border_width_all(1)
+	cast_style.set_corner_radius_all(4)
+	_cast_panel.add_theme_stylebox_override("panel", cast_style)
+	_skill_bar.add_child(_cast_panel)
+
+	_cast_track = ColorRect.new()
+	_cast_track.name = "CastTrack"
+	_cast_track.color = Color(0.11, 0.08, 0.13, 0.96)
+	_cast_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cast_panel.add_child(_cast_track)
+
+	_cast_fill = ColorRect.new()
+	_cast_fill.name = "CastFill"
+	_cast_fill.color = Color("ffd048")
+	_cast_fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_cast_panel.add_child(_cast_fill)
+
+	_cast_label = _label("", Vector2.ZERO, Vector2.ZERO, 9, Color("fff6e4"))
+	_cast_label.name = "CastLabel"
+	_cast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_apply_label_shadow(_cast_label, Color(0.0, 0.0, 0.0, 0.95), 1)
+	_cast_panel.add_child(_cast_label)
+
 	for skill_index in range(3):
 		var slot := ColorRect.new()
 		slot.name = "SkillSlot%d" % (skill_index + 1)
@@ -722,6 +898,14 @@ func _build_skill_bar() -> void:
 		cooldown_label.visible = false
 		slot.add_child(cooldown_label)
 		_skill_cooldown_labels.append(cooldown_label)
+
+		var cost_label := _label("", Vector2.ZERO, Vector2.ZERO, 9, Color("ffe8c2"))
+		cost_label.name = "SkillCostLabel%d" % (skill_index + 1)
+		cost_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		_apply_label_shadow(cost_label, Color(0.0, 0.0, 0.0, 0.96), 1)
+		cost_label.visible = false
+		slot.add_child(cost_label)
+		_skill_cost_labels.append(cost_label)
 
 		var name_label := _label("", Vector2.ZERO, Vector2.ZERO, 9, Color("d8c6ce"))
 		name_label.name = "SkillName"
@@ -894,6 +1078,11 @@ func _process(delta: float) -> void:
 	if _boss_panel != null and _boss_panel.visible and _boss_chip_ratio > _boss_health_ratio:
 		_boss_chip_ratio = maxf(_boss_health_ratio, _boss_chip_ratio - delta * 0.45)
 		_boss_chip_fill.size.x = _boss_track.size.x * _boss_chip_ratio
+
+	if _resource_flash_alpha > 0.0 or _resource_error_flash > 0.0:
+		_resource_flash_alpha = maxf(0.0, _resource_flash_alpha - delta * 2.4)
+		_resource_error_flash = maxf(0.0, _resource_error_flash - delta * 2.2)
+		_refresh_resource_bar_visuals()
 
 	# Smooth real-time skill cooldown sweeps on the equipped 3-slot skill bar
 	var needs_skill_refresh := false
@@ -1072,6 +1261,12 @@ func set_class_loadout(player_class: String, equipped: Array[String], skill_leve
 		else:
 			_slot_max_cooldowns[i] = 1.0
 	_update_skill_bar_theme()
+	var rdef := ClassSkillCatalog.get_class_resource_def(_player_class)
+	_resource_name = str(rdef["name"])
+	_resource_max = maxf(1.0, float(rdef["max"]))
+	_resource_current = clampf(_resource_current, 0.0, _resource_max)
+	_resource_color = rdef["color"] as Color
+	_refresh_resource_bar_visuals()
 	_update_skill_slots()
 	_refresh_guard_bar_visuals()
 	_apply_responsive_layout()
@@ -1092,6 +1287,12 @@ func set_weapon(display_name: String, weapon_id: StringName) -> void:
 	if _touch_controls != null:
 		_touch_controls.set_weapon(weapon_id)
 	_update_skill_bar_theme()
+	var rdef := ClassSkillCatalog.get_class_resource_def(_player_class)
+	_resource_name = str(rdef["name"])
+	_resource_max = maxf(1.0, float(rdef["max"]))
+	_resource_current = clampf(_resource_current, 0.0, _resource_max)
+	_resource_color = rdef["color"] as Color
+	_refresh_resource_bar_visuals()
 	_update_skill_slots()
 	_refresh_guard_bar_visuals()
 	_apply_responsive_layout()
@@ -1185,10 +1386,25 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 	_health_label.position = Vector2(66.0, 4.0) * s
 	_health_label.size = Vector2(190.0, 20.0) * s
 	_health_label.add_theme_font_size_override("font_size", maxi(11, roundi(14.0 * s)))
+	if _resource_panel != null:
+		_resource_panel.position = Vector2(54.0, 56.0) * s
+		_resource_panel.size = Vector2(240.0, 22.0) * s
+		_resource_track.position = Vector2(6.0, 4.0) * s
+		_resource_track.size = Vector2(228.0, 14.0) * s
+		_resource_fill.position = _resource_track.position
+		_resource_fill.size = Vector2(_resource_track.size.x * clampf(_resource_current / maxf(_resource_max, 1.0), 0.0, 1.0), _resource_track.size.y)
+		_resource_sheen.position = _resource_track.position
+		_resource_sheen.size = Vector2(_resource_fill.size.x, maxf(2.0, 4.0 * s))
+		_resource_name_label.position = Vector2(10.0, 2.0) * s
+		_resource_name_label.size = Vector2(132.0, 18.0) * s
+		_resource_name_label.add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
+		_resource_value_label.position = Vector2(142.0, 2.0) * s
+		_resource_value_label.size = Vector2(88.0, 18.0) * s
+		_resource_value_label.add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
 	var show_guard := _player_class == "tank" or _active_weapon_id == &"tank_bulwark"
 	if _guard_panel != null:
 		_guard_panel.visible = show_guard
-		_guard_panel.position = Vector2(20.0, 100.0) * s
+		_guard_panel.position = Vector2(20.0, 122.0) * s
 		_guard_panel.size = Vector2(292.0, 22.0) * s
 		_guard_icon.position = Vector2(8.0, 2.0) * s
 		_guard_icon.size = Vector2(18.0, 18.0) * s
@@ -1200,12 +1416,12 @@ func _apply_responsive_layout_for_size(viewport_size: Vector2) -> void:
 		_guard_label.size = Vector2(92.0, 18.0) * s
 		_guard_label.add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * s)))
 	if _combat_status_label != null:
-		var status_y := 126.0 if show_guard else 98.0
+		var status_y := 148.0 if show_guard else 120.0
 		_combat_status_label.position = Vector2(20.0, status_y) * s
 		_combat_status_label.size = Vector2(292.0, 18.0) * s
 		_combat_status_label.add_theme_font_size_override("font_size", maxi(9, roundi(10.5 * s)))
 
-	_weapon_pill.position = Vector2(20.0, 62.0) * s
+	_weapon_pill.position = Vector2(20.0, 84.0) * s
 	_weapon_pill.size = Vector2(292.0, 34.0) * s
 	_weapon_icon.position = Vector2(10.0, 5.0) * s
 	_weapon_icon.size = Vector2(24.0, 24.0) * s
@@ -1328,7 +1544,19 @@ func _update_skill_slots() -> void:
 			_skill_icons[skill_index].texture = icon_tex
 			var skill_name := str(sdef["name"])
 			var lv := maxi(1, int(_skill_unlock_levels.get(sid, 1)))
-			slot.tooltip_text = "%s (LV.%d · Key %d) — %s" % [skill_name, lv, skill_index + 1, str(sdef.get("description", ""))]
+			var cost := roundi(ClassSkillCatalog.get_skill_resource_cost(sid))
+			var fore := ClassSkillCatalog.get_skill_foreswing(sid)
+			var back := ClassSkillCatalog.get_skill_backswing(sid)
+			slot.tooltip_text = "%s (LV.%d · Key %d · %d %s · %.2fs/%.2fs) — %s" % [
+				skill_name,
+				lv,
+				skill_index + 1,
+				cost,
+				_resource_name,
+				fore,
+				back,
+				str(sdef.get("description", "")),
+			]
 			if skill_index < _skill_buttons.size():
 				_skill_buttons[skill_index].tooltip_text = slot.tooltip_text
 			if skill_index < _skill_name_labels.size():
@@ -1367,6 +1595,9 @@ func _update_skill_cooldown_visuals() -> void:
 				_skill_lock_icons[skill_index].visible = not _forge_unlocked
 			_skill_cooldown_labels[skill_index].visible = false
 			_skill_cooldown_labels[skill_index].text = ""
+			if skill_index < _skill_cost_labels.size():
+				_skill_cost_labels[skill_index].visible = false
+				_skill_cost_labels[skill_index].text = ""
 			if outline != null:
 				outline.unlocked = false
 				outline.on_cooldown = false
@@ -1378,18 +1609,27 @@ func _update_skill_cooldown_visuals() -> void:
 			_skill_lock_icons[skill_index].visible = false
 		var sdef := ClassSkillCatalog.get_skill_def(sid)
 		var rar_color: Color = ClassSkillCatalog.RARITY_COLORS.get(str(sdef.get("rarity", "common")), accent)
+		var cost := ClassSkillCatalog.get_skill_resource_cost(sid)
+		var can_afford := _resource_current + 0.001 >= cost
 		overlay.position = icon.position
 		overlay.size = icon.size
-		overlay.color = Color(0.02, 0.015, 0.035, 0.56)
-		overlay.visible = on_cooldown
-		icon.modulate = Color(0.56, 0.54, 0.60, 1.0) if on_cooldown else Color.WHITE
+		overlay.color = Color(0.02, 0.015, 0.035, 0.56 if on_cooldown else 0.34)
+		overlay.visible = on_cooldown or not can_afford
+		icon.modulate = Color(0.56, 0.54, 0.60, 1.0) if on_cooldown else (Color(0.68, 0.56, 0.62, 1.0) if not can_afford else Color.WHITE)
 		_skill_slots[skill_index].color = Color("140d16")
+		if skill_index < _skill_cost_labels.size():
+			_skill_cost_labels[skill_index].visible = cost > 0.0
+			_skill_cost_labels[skill_index].text = "%d" % roundi(cost)
+			_skill_cost_labels[skill_index].add_theme_color_override(
+				"font_color",
+				_resource_color.lightened(0.28) if can_afford else Color("ff6274")
+			)
 		if outline != null:
 			var frac := clampf(remaining / max_cd, 0.0, 1.0) if on_cooldown else 0.0
 			outline.unlocked = true
 			outline.on_cooldown = on_cooldown
 			outline.ready_progress = 1.0 - frac if on_cooldown else 1.0
-			outline.outline_color = rar_color
+			outline.outline_color = rar_color if can_afford else Color("783644")
 			outline.queue_redraw()
 		if on_cooldown:
 			_skill_cooldown_labels[skill_index].visible = true
@@ -1420,6 +1660,19 @@ func _layout_skill_bar(viewport_size: Vector2, scale_factor: float) -> void:
 	if _skill_bar_frame != null:
 		_skill_bar_frame.position = Vector2.ZERO
 		_skill_bar_frame.size = _skill_bar.size
+	if _cast_panel != null:
+		var cast_w := total_width * 0.88
+		var cast_h := 20.0 * scale_factor
+		_cast_panel.position = Vector2((total_width - cast_w) * 0.5, -cast_h - 6.0 * scale_factor)
+		_cast_panel.size = Vector2(cast_w, cast_h)
+		_cast_track.position = Vector2(4.0, 4.0) * scale_factor
+		_cast_track.size = Vector2(cast_w - 8.0 * scale_factor, cast_h - 8.0 * scale_factor)
+		_cast_fill.position = _cast_track.position
+		_cast_fill.size = Vector2(0.0, _cast_track.size.y)
+		_cast_label.position = Vector2(4.0 * scale_factor, 1.0 * scale_factor)
+		_cast_label.size = Vector2(cast_w - 8.0 * scale_factor, cast_h - 2.0 * scale_factor)
+		_cast_label.add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * scale_factor)))
+		_refresh_skill_cast_bar()
 	for skill_index in range(_skill_icons.size()):
 		var slot := _skill_slots[skill_index]
 		var slot_x := pad_x + float(skill_index) * (slot_size + gap)
@@ -1453,6 +1706,10 @@ func _layout_skill_bar(viewport_size: Vector2, scale_factor: float) -> void:
 		_skill_cooldown_labels[skill_index].position = Vector2.ZERO
 		_skill_cooldown_labels[skill_index].size = Vector2(slot_size, slot_size)
 		_skill_cooldown_labels[skill_index].add_theme_font_size_override("font_size", maxi(12, roundi(17.0 * scale_factor)))
+		if skill_index < _skill_cost_labels.size():
+			_skill_cost_labels[skill_index].position = Vector2(2.0 * scale_factor, slot_size - 15.0 * scale_factor)
+			_skill_cost_labels[skill_index].size = Vector2(slot_size - 5.0 * scale_factor, 14.0 * scale_factor)
+			_skill_cost_labels[skill_index].add_theme_font_size_override("font_size", maxi(8, roundi(9.5 * scale_factor)))
 		if skill_index < _skill_name_labels.size():
 			_skill_name_labels[skill_index].position = Vector2(slot_x - 5.0 * scale_factor, pad_top + slot_size + 3.0 * scale_factor)
 			_skill_name_labels[skill_index].size = Vector2(slot_size + 10.0 * scale_factor, name_height)
