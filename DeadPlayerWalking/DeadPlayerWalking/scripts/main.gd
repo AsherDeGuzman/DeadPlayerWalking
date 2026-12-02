@@ -1043,10 +1043,17 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 		var upgrades: Dictionary = snapshot["upgrades"]
 		var stats: Dictionary = _run_manager.get_player_stats()
 		var cdef := _run_manager.get_class_definition()
+		var rdef := ClassSkillCatalog.get_class_resource_def(_run_manager.player_class)
 		var cur_hp := int(stats["max_health"])
 		var cur_atk := int(stats["attack_damage"])
 		var cur_spd := int(stats["move_speed"])
 		var cur_wpn_pct := roundi(float(stats["weapon_damage_multiplier"]) * 100.0)
+		var base_regen := float(rdef["regen_per_sec"])
+		var cur_regen_mult := float(stats.get("resource_regen_multiplier", 1.0))
+		var cur_regen_rate := base_regen * cur_regen_mult
+		var next_regen_mult := cur_regen_mult + PersistentRunManager.RESOURCE_REGEN_STEP
+		var next_regen_rate := base_regen * next_regen_mult
+		var regen_res_name := str(rdef["name"])
 		var rows := [
 			{
 				"id": "health",
@@ -1068,10 +1075,16 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 				"name": str(cdef["weapon_name"]),
 				"detail": ("MAXED  /  %d%% DMG" % cur_wpn_pct) if _run_manager.is_upgrade_maxed("weapon") else ("NOW %d%%  →  NEXT %d%% WEAPON & SKILL DMG" % [cur_wpn_pct, cur_wpn_pct + roundi(PersistentRunManager.WEAPON_DAMAGE_STEP * 100.0)]),
 			},
+			{
+				"id": "resource_regen",
+				"name": "%s REGEN" % regen_res_name,
+				"detail": ("MAXED  /  %.1f/s (%d%%)" % [cur_regen_rate, roundi(cur_regen_mult * 100.0)]) if _run_manager.is_upgrade_maxed("resource_regen") else ("NOW %.1f/s (%d%%)  →  NEXT %.1f/s (%d%%)" % [cur_regen_rate, roundi(cur_regen_mult * 100.0), next_regen_rate, roundi(next_regen_mult * 100.0)]),
+				"description": "+%d%% passive & attack %s regeneration" % [roundi(PersistentRunManager.RESOURCE_REGEN_STEP * 100.0), regen_res_name.to_lower()],
+			},
 		]
 
-		var row_y := 94.0
-		var row_step := 106.0
+		var row_y := 84.0
+		var row_step := 92.0
 		for row in rows:
 			var upgrade_id: String = row["id"]
 			var definition: Dictionary = PersistentRunManager.UPGRADE_DEFINITIONS[upgrade_id]
@@ -1082,8 +1095,8 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 			var can_afford := not maxed and points >= price
 
 			var row_bg := Panel.new()
-			row_bg.position = Vector2(14.0, row_y - 4.0)
-			row_bg.size = Vector2(628.0, 92.0)
+			row_bg.position = Vector2(14.0, row_y - 2.0)
+			row_bg.size = Vector2(628.0, 82.0)
 			row_bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			var row_style := StyleBoxFlat.new()
 			row_style.bg_color = Color(0.048, 0.030, 0.044, 0.92) if can_afford else Color(0.032, 0.022, 0.032, 0.85)
@@ -1094,8 +1107,8 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 			card_content.add_child(row_bg)
 
 			var icon_frame := ColorRect.new()
-			icon_frame.position = Vector2(20.0, row_y + 15.0)
-			icon_frame.size = Vector2(54.0, 54.0)
+			icon_frame.position = Vector2(20.0, row_y + 13.0)
+			icon_frame.size = Vector2(52.0, 52.0)
 			icon_frame.color = Color("191019")
 			icon_frame.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			card_content.add_child(icon_frame)
@@ -1104,6 +1117,11 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 			upgrade_icon.name = "%sIcon" % upgrade_id
 			if upgrade_id == "weapon":
 				upgrade_icon.texture = load(str(cdef["emblem_path"])) as Texture2D
+			elif upgrade_id == "resource_regen":
+				var regen_tex := load(str(rdef.get("upgrade_icon_path", ""))) as Texture2D
+				if regen_tex == null:
+					regen_tex = load("res://ASSETS/UI ASSETS/Upgrades/Upgrade Icon — Resource Regen.png") as Texture2D
+				upgrade_icon.texture = regen_tex
 			else:
 				var icon_texture := AtlasTexture.new()
 				icon_texture.atlas = UPGRADE_ICON_ATLAS
@@ -1113,36 +1131,36 @@ func _show_workshop(between_runs: bool, reward: int = 0, recorded_echo: bool = f
 			upgrade_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 			upgrade_icon.stretch_mode = TextureRect.STRETCH_SCALE
 			upgrade_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			upgrade_icon.position = Vector2(22.0, row_y + 17.0)
+			upgrade_icon.position = Vector2(22.0, row_y + 15.0)
 			card_content.add_child(upgrade_icon)
-			upgrade_icon.size = Vector2(50.0, 50.0)
+			upgrade_icon.size = Vector2(48.0, 48.0)
 
 			_add_label(
 				card_content,
 				"%s  /  %02d OF %02d" % [str(row["name"]), level, maximum_level],
-				Vector2(84, row_y + 2),
-				Vector2(376, 22),
+				Vector2(82, row_y + 2),
+				Vector2(378, 20),
 				13,
 				Color("f0f0e4") if can_afford else Color("cdc7c4")
 			)
-			_add_label(card_content, row["detail"], Vector2(84, row_y + 24), Vector2(376, 20), 11, Color("ffdca8") if can_afford else Color("d4c0b8"))
-			_add_label(card_content, str(definition["description"]), Vector2(84, row_y + 44), Vector2(376, 18), 10, Color("9e8e94"))
+			_add_label(card_content, row["detail"], Vector2(82, row_y + 22), Vector2(378, 18), 11, Color("ffdca8") if can_afford else Color("d4c0b8"))
+			_add_label(card_content, str(row.get("description", definition["description"])), Vector2(82, row_y + 40), Vector2(378, 16), 10, Color("9e8e94"))
 
-			var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(84.0, row_y + 70.0), Vector2(368.0, 5.0), Color("1d121a"))
+			var bar_bg := _add_color_rect(card_content, "%sProgressBg" % upgrade_id, Vector2(82.0, row_y + 62.0), Vector2(370.0, 5.0), Color("1d121a"))
 			var bar_ratio := clampf(float(level) / float(maxi(1, maximum_level)), 0.0, 1.0)
 			_add_color_rect(
 				card_content,
 				"%sProgressFill" % upgrade_id,
 				bar_bg.position,
 				Vector2(bar_bg.size.x * bar_ratio, bar_bg.size.y),
-				Color("f0c46c") if maxed else Color("ff4c64")
+				Color("f0c46c") if maxed else (rdef["color"] as Color if upgrade_id == "resource_regen" else Color("ff4c64"))
 			)
 
 			var purchase := _add_button(
 				card_content,
 				"MAXED" if maxed else "%d  /  BUY" % price,
-				Vector2(470, row_y + 18),
-				Vector2(164, 48),
+				Vector2(470, row_y + 16),
+				Vector2(164, 44),
 				Color("31544b"),
 				_buy_upgrade.bind(upgrade_id),
 				can_afford

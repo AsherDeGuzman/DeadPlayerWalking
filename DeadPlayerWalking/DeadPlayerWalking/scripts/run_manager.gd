@@ -17,6 +17,7 @@ const HEALTH_PER_LEVEL := 20
 const DAMAGE_PER_LEVEL := 2
 const SPEED_PER_LEVEL := 10.0
 const WEAPON_DAMAGE_STEP := 0.10
+const RESOURCE_REGEN_STEP := 0.18
 
 # Kept for backwards compatibility with legacy save fields
 const BASE_MAX_HEALTH := 75
@@ -29,24 +30,28 @@ const UPGRADE_COSTS := {
 	"damage": 40,
 	"speed": 35,
 	"weapon": 50,
+	"resource_regen": 35,
 }
 const UPGRADE_COST_GROWTH := {
 	"health": 1.42,
 	"damage": 1.45,
 	"speed": 1.45,
 	"weapon": 1.48,
+	"resource_regen": 1.45,
 }
 const UPGRADE_MAX_LEVELS := {
 	"health": 12,
 	"damage": 12,
 	"speed": 8,
 	"weapon": 8,
+	"resource_regen": 10,
 }
 const UPGRADE_DEFINITIONS := {
 	"health": {"name": "VITALS", "description": "+20 maximum health", "stat": "max_health"},
 	"damage": {"name": "POWER", "description": "+2 base attack damage", "stat": "attack_damage"},
 	"speed": {"name": "MOBILITY", "description": "+10 movement speed", "stat": "move_speed"},
 	"weapon": {"name": "CLASS WEAPON", "description": "+10% class weapon & skill damage", "stat": "weapon_damage_multiplier"},
+	"resource_regen": {"name": "RESOURCE REGEN", "description": "+18% mana & class resource regeneration", "stat": "resource_regen_multiplier"},
 }
 
 var points: int = 0
@@ -61,6 +66,7 @@ var upgrade_levels: Dictionary = {
 	"damage": 0,
 	"speed": 0,
 	"weapon": 0,
+	"resource_regen": 0,
 }
 var skill_levels: Dictionary = {}
 var skill_shards: Dictionary = {}
@@ -148,6 +154,7 @@ func ascend_difficulty(next_difficulty: String) -> bool:
 func get_player_stats() -> Dictionary:
 	var cdef := ClassSkillCatalog.get_class_def(player_class)
 	var weapon_mult := 1.0 + float(int(upgrade_levels.get("weapon", 0))) * WEAPON_DAMAGE_STEP
+	var regen_mult := 1.0 + float(int(upgrade_levels.get("resource_regen", 0))) * RESOURCE_REGEN_STEP
 	return {
 		"player_class": player_class,
 		"max_health": int(cdef["base_health"]) + int(upgrade_levels.get("health", 0)) * HEALTH_PER_LEVEL,
@@ -157,6 +164,7 @@ func get_player_stats() -> Dictionary:
 		"weapon_damage_multiplier": weapon_mult,
 		"sword_damage_multiplier": weapon_mult,
 		"crossbow_damage_multiplier": weapon_mult,
+		"resource_regen_multiplier": regen_mult,
 		"skill_levels": skill_levels.duplicate(true),
 		"skill_upgrades": skill_levels.duplicate(true),
 		"skill_shards": skill_shards.duplicate(true),
@@ -742,6 +750,8 @@ func purchase_upgrade(upgrade: String) -> bool:
 	var key := upgrade
 	if key == "dungeon_edge" or key == "warden_crossbow":
 		key = "weapon"
+	elif key == "mana_regen":
+		key = "resource_regen"
 	if not UPGRADE_COSTS.has(key) or not upgrade_levels.has(key):
 		push_warning("Unknown permanent upgrade requested: %s" % upgrade)
 		return false
@@ -1092,7 +1102,11 @@ func _sanitize_snapshot(source: Dictionary) -> Dictionary:
 	if not source.has("max_health") or not source.has("attack_damage") or not source.has("move_speed"):
 		return {}
 
-	var raw_weapons: Variant = source.get("weapon_archetypes", ["dungeon_edge"])
+	var safe_class := ClassSkillCatalog.normalize_class(str(source.get("player_class", "swordsman")))
+	var cdef := ClassSkillCatalog.get_class_def(safe_class)
+	var class_ranged := bool(cdef.get("is_ranged", false))
+	var default_weapons: Array = ["warden_crossbow"] if class_ranged else ["dungeon_edge"]
+	var raw_weapons: Variant = source.get("weapon_archetypes", default_weapons)
 	var weapon_archetypes: Array[String] = []
 	if typeof(raw_weapons) == TYPE_ARRAY:
 		for item in raw_weapons:
@@ -1100,25 +1114,81 @@ func _sanitize_snapshot(source: Dictionary) -> Dictionary:
 			if not weapon_id.is_empty() and weapon_id not in weapon_archetypes:
 				weapon_archetypes.append(weapon_id)
 	if weapon_archetypes.is_empty():
-		weapon_archetypes.append("dungeon_edge")
+		weapon_archetypes.append("warden_crossbow" if class_ranged else "dungeon_edge")
 
+	var safe_is_ranged := bool(source.get("is_ranged", class_ranged or ("warden_crossbow" in weapon_archetypes)))
 	var safe_skills: Dictionary = {}
-	var raw_skills: Variant = source.get("skill_upgrades", {})
+	var raw_skills: Variant = source.get("skill_levels", source.get("skill_upgrades", {}))
 	if typeof(raw_skills) == TYPE_DICTIONARY:
 		for key in (raw_skills as Dictionary).keys():
 			safe_skills[str(key)] = clampi(int((raw_skills as Dictionary)[key]), 0, ClassSkillCatalog.SKILL_MAX_LEVEL)
 
-	return {
+	var weapon_mult := clampf(
+		float(source.get("weapon_damage_multiplier", source.get("sword_damage_multiplier", 1.0))),
+		1.0,
+		5.0
+	)
+	var sword_mult := clampf(float(source.get("sword_damage_multiplier", weapon_mult)), 1.0, 5.0)
+	var crossbow_mult := clampf(float(source.get("crossbow_damage_multiplier", weapon_mult)), 1.0, 5.0)
+	var regen_mult := clampf(float(source.get("resource_regen_multiplier", 1.0)), 1.0, 4.0)
+
+	var snapshot := {
 		"label": str(source.get("label", "ECHO")),
-		"player_class": ClassSkillCatalog.normalize_class(str(source.get("player_class", "swordsman"))),
+		"player_class": safe_class,
 		"max_health": clampi(int(source["max_health"]), 1, 2000),
 		"attack_damage": clampi(int(source["attack_damage"]), 1, 500),
 		"move_speed": clampf(float(source["move_speed"]), 80.0, 400.0),
-		"sword_damage_multiplier": clampf(float(source.get("sword_damage_multiplier", 1.0)), 1.0, 3.0),
-		"crossbow_damage_multiplier": clampf(float(source.get("crossbow_damage_multiplier", 1.0)), 1.0, 3.0),
+		"damage_reduction": clampf(
+			float(source.get("damage_reduction", float(cdef.get("damage_reduction", 0.0)))),
+			0.0,
+			0.65
+		),
+		"weapon_damage_multiplier": weapon_mult,
+		"sword_damage_multiplier": sword_mult,
+		"crossbow_damage_multiplier": crossbow_mult,
+		"resource_regen_multiplier": regen_mult,
+		"is_ranged": safe_is_ranged,
+		"attack_cooldown": clampf(
+			float(source.get("attack_cooldown", float(cdef.get("attack_cooldown", 0.54)))),
+			0.12,
+			3.0
+		),
+		"attack_windup": clampf(
+			float(source.get("attack_windup", float(cdef.get("attack_windup", 0.09)))),
+			0.03,
+			1.0
+		),
+		"attack_recovery": clampf(
+			float(source.get("attack_recovery", float(cdef.get("attack_recovery", 0.12)))),
+			0.05,
+			1.0
+		),
+		"attack_range": clampf(
+			float(source.get("attack_range", float(cdef.get("attack_range", 420.0 if safe_is_ranged else 134.0)))),
+			72.0,
+			720.0
+		),
+		"projectile_speed": clampf(float(source.get("projectile_speed", 720.0)), 200.0, 1400.0),
+		"projectile_range": clampf(float(source.get("projectile_range", 520.0)), 180.0, 900.0),
+		"skill_levels": safe_skills.duplicate(true),
 		"skill_upgrades": safe_skills,
 		"weapon_archetypes": weapon_archetypes,
 	}
+
+	if source.has("equipped_skills") and typeof(source.get("equipped_skills")) == TYPE_ARRAY:
+		var safe_equipped: Array[String] = ["", "", ""]
+		var seen_equipped: Dictionary = {}
+		var raw_equipped := source.get("equipped_skills") as Array
+		for idx in range(mini(ClassSkillCatalog.EQUIP_SLOT_COUNT, raw_equipped.size())):
+			var sid := str(raw_equipped[idx])
+			if sid.is_empty() or seen_equipped.has(sid):
+				continue
+			if int(safe_skills.get(sid, 0)) > 0:
+				safe_equipped[idx] = sid
+				seen_equipped[sid] = true
+		snapshot["equipped_skills"] = safe_equipped
+
+	return snapshot
 
 
 func _save_progress() -> bool:

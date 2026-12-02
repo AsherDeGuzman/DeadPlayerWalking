@@ -67,7 +67,7 @@ const TANK_PERFECT_PARRY_STUN_RADIUS := 135.0
 const TANK_PERFECT_PARRY_STUN_DURATION := 0.70
 const TANK_PERFECT_PARRY_KNOCKBACK := 210.0
 const TANK_PERFECT_PARRY_STAMINA_REFUND := 18.0
-const CLASS_RESOURCE_SPEND_REGEN_PAUSE := 0.35
+const CLASS_RESOURCE_SPEND_REGEN_PAUSE := 0.65
 const SKILL_FORESWING_MOVE_SPEED_MULT := 0.30
 const SKILL_BACKSWING_MOVE_SPEED_MULT := 0.56
 const BASIC_ATTACK_ACTIVE_MOVE_SPEED_MULT := 0.72
@@ -366,9 +366,10 @@ var _resource_id: String = "stamina"
 var _resource_name: String = "STAMINA"
 var _resource_short: String = "STA"
 var _resource_color: Color = Color("ff9e38")
-var _resource_regen_per_sec: float = 9.0
-var _resource_on_basic_attack: float = 10.0
-var _resource_on_basic_hit: float = 4.0
+var _resource_regen_multiplier: float = 1.0
+var _resource_regen_per_sec: float = 2.6
+var _resource_on_basic_attack: float = 3.0
+var _resource_on_basic_hit: float = 2.0
 var _resource_regen_pause_time: float = 0.0
 var _last_emitted_resource_key := ""
 var _low_resource_popup_cooldown: float = 0.0
@@ -379,6 +380,7 @@ var _basic_attack_recovery_time: float = 0.0
 var _basic_attack_pending_ranged: bool = false
 var _basic_attack_pending_weapon: WeaponConfig = null
 var _basic_attack_hit_bonus_granted: bool = false
+var _basic_attack_aim_direction := Vector2.DOWN
 var _skill_cast_phase: StringName = &""
 var _skill_cast_timer: float = 0.0
 var _skill_cast_foreswing_total: float = 0.0
@@ -528,9 +530,10 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_resource_color = rdef["color"] as Color
 	max_class_resource = maxf(1.0, float(rdef["max"]))
 	class_resource = max_class_resource
-	_resource_regen_per_sec = maxf(0.0, float(rdef["regen_per_sec"]))
-	_resource_on_basic_attack = maxf(0.0, float(rdef["on_basic_attack"]))
-	_resource_on_basic_hit = maxf(0.0, float(rdef["on_basic_hit"]))
+	_resource_regen_multiplier = clampf(float(stats.get("resource_regen_multiplier", 1.0)), 1.0, 4.0)
+	_resource_regen_per_sec = maxf(0.0, float(rdef["regen_per_sec"]) * _resource_regen_multiplier)
+	_resource_on_basic_attack = maxf(0.0, float(rdef["on_basic_attack"]) * _resource_regen_multiplier)
+	_resource_on_basic_hit = maxf(0.0, float(rdef["on_basic_hit"]) * _resource_regen_multiplier)
 	_resource_regen_pause_time = 0.0
 	_last_emitted_resource_key = ""
 	_low_resource_popup_cooldown = 0.0
@@ -541,6 +544,7 @@ func configure(stats: Dictionary, controls: Node) -> void:
 	_basic_attack_pending_ranged = false
 	_basic_attack_pending_weapon = null
 	_basic_attack_hit_bonus_granted = false
+	_basic_attack_aim_direction = Vector2.DOWN
 	_cancel_skill_cast(false)
 	combat_status_changed.emit(0, max_health, 0.0)
 	touch_controls = controls
@@ -714,6 +718,14 @@ func get_class_resource_color() -> Color:
 	return _resource_color
 
 
+func get_resource_regen_per_sec() -> float:
+	return _resource_regen_per_sec
+
+
+func get_resource_regen_multiplier() -> float:
+	return _resource_regen_multiplier
+
+
 func get_basic_attack_delay() -> float:
 	var cdef := ClassSkillCatalog.get_class_def(player_class)
 	return maxf(0.12, float(cdef.get("attack_cooldown", _basic_attack_delay_duration)))
@@ -862,6 +874,7 @@ func _cancel_basic_attack() -> void:
 	_basic_attack_pending_ranged = false
 	_basic_attack_pending_weapon = null
 	_basic_attack_hit_bonus_granted = false
+	_basic_attack_aim_direction = _facing.normalized() if _facing.length_squared() > 0.01 else Vector2.DOWN
 
 
 func _cancel_skill_cast(emit_signal: bool = true) -> void:
@@ -904,11 +917,13 @@ func request_attack() -> void:
 		stop_block()
 
 	var atk_range := float(cdef.get("attack_range", weapon.projectile_range if is_ranged_class() else 120.0))
-	var aim_target := _get_auto_aim_target(atk_range, is_ranged_class())
+	var aim_range := atk_range if is_ranged_class() else (atk_range + 48.0)
+	var aim_target := _get_auto_aim_target(aim_range, is_ranged_class())
 	if aim_target != null:
 		var to_target := aim_target.global_position - global_position
 		if to_target.length_squared() > 0.01:
 			_facing = to_target.normalized()
+	_basic_attack_aim_direction = _facing.normalized() if _facing.length_squared() > 0.01 else Vector2.DOWN
 	_update_facing_direction()
 	if not _play_action_animation(weapon.attack_animation):
 		return
@@ -950,6 +965,19 @@ func _release_basic_attack() -> void:
 				_update_facing_direction()
 		_fire_projectile(weapon)
 	else:
+		var melee_aim_target := _get_auto_aim_target(_get_melee_attack_range() + 48.0, false)
+		if melee_aim_target != null:
+			var to_melee_target := melee_aim_target.global_position - global_position
+			if to_melee_target.length_squared() > 0.01:
+				_facing = to_melee_target.normalized()
+				_basic_attack_aim_direction = _facing
+				_update_facing_direction()
+		elif _basic_attack_aim_direction.length_squared() > 0.01:
+			_facing = _basic_attack_aim_direction.normalized()
+			_update_facing_direction()
+		var buff_mult := 1.35 if _warcry_buff_time > 0.0 else 1.0
+		_melee_damage = maxi(1, roundi(attack_damage * weapon.damage_multiplier * _sword_damage_multiplier * buff_mult))
+		_melee_hit_targets.clear()
 		_melee_window_open = true
 		_melee_active_time = weapon.active_time
 		_update_melee_hitbox_transform(weapon)
@@ -1984,12 +2012,45 @@ func _update_melee_hitbox_transform(_weapon: WeaponConfig) -> void:
 	_melee_hitbox.rotation = attack_direction.angle() - PI * 0.5
 
 
+func _get_enemy_body_radius(body: Node2D) -> float:
+	if body == null:
+		return 0.0
+	var col := body.get_node_or_null("CollisionShape2D") as CollisionShape2D
+	if col != null and col.shape != null:
+		if col.shape is CircleShape2D:
+			return (col.shape as CircleShape2D).radius
+		elif col.shape is CapsuleShape2D:
+			return (col.shape as CapsuleShape2D).radius
+	return 16.0
+
+
+func _apply_melee_hit_to_target(body: Node2D) -> void:
+	if body == null or not is_instance_valid(body):
+		return
+	var body_id := body.get_instance_id()
+	if _melee_hit_targets.has(body_id):
+		return
+	_melee_hit_targets[body_id] = true
+	body.call("take_damage", maxi(1, _melee_damage))
+	if not _basic_attack_hit_bonus_granted and _resource_on_basic_hit > 0.0:
+		_basic_attack_hit_bonus_granted = true
+		_gain_class_resource(_resource_on_basic_hit)
+	if _audio_manager != null:
+		_audio_manager.play_sfx("melee_impact")
+	_show_impact_effect(_melee_impact_effect, to_local(body.global_position), 0.05)
+
+
 func _apply_melee_cone_hits() -> void:
 	var class_reach := _get_melee_attack_range()
 	var dir := _facing.normalized()
 	if dir.length_squared() < 0.01:
 		dir = Vector2.DOWN
-	var half_arc := PI * 0.44 if player_class == "tank" else PI * 0.38
+	var half_arc := PI * 0.48
+	var overlap_ids: Dictionary = {}
+	if _melee_hitbox != null and _melee_hitbox.monitoring:
+		for overlap_body in _melee_hitbox.get_overlapping_bodies():
+			if overlap_body is Node2D:
+				overlap_ids[overlap_body.get_instance_id()] = true
 	for candidate in get_tree().get_nodes_in_group("enemies"):
 		var body := candidate as Node2D
 		if body == null or not body.is_visible_in_tree() or not body.has_method("take_damage"):
@@ -2002,17 +2063,12 @@ func _apply_melee_cone_hits() -> void:
 			continue
 		var offset := body.global_position - global_position
 		var dist := offset.length()
-		if dist > class_reach + 14.0:
+		var body_radius := _get_enemy_body_radius(body)
+		var in_overlap := overlap_ids.has(body_id)
+		if not in_overlap and dist > class_reach + 14.0 + body_radius:
 			continue
-		if dist <= 34.0 or absf(dir.angle_to(offset.normalized())) <= half_arc:
-			_melee_hit_targets[body_id] = true
-			body.call("take_damage", _melee_damage)
-			if not _basic_attack_hit_bonus_granted and _resource_on_basic_hit > 0.0:
-				_basic_attack_hit_bonus_granted = true
-				_gain_class_resource(_resource_on_basic_hit)
-			if _audio_manager != null:
-				_audio_manager.play_sfx("melee_impact")
-			_show_impact_effect(_melee_impact_effect, to_local(body.global_position), 0.05)
+		if in_overlap or dist <= 44.0 + body_radius or absf(dir.angle_to(offset.normalized())) <= half_arc:
+			_apply_melee_hit_to_target(body)
 
 
 func _get_movement_aim_direction() -> Vector2:
@@ -2446,16 +2502,7 @@ func _on_melee_hitbox_body_entered(body: Node2D) -> void:
 		return
 	if int(body.get("health")) <= 0:
 		return
-	var body_id := body.get_instance_id()
-	if _melee_hit_targets.has(body_id):
-		return
-	_melee_hit_targets[body_id] = true
-	body.call("take_damage", _melee_damage)
-	if not _basic_attack_hit_bonus_granted and _resource_on_basic_hit > 0.0:
-		_basic_attack_hit_bonus_granted = true
-		_gain_class_resource(_resource_on_basic_hit)
-	_audio_manager.play_sfx("melee_impact")
-	_show_impact_effect(_melee_impact_effect, to_local(body.global_position), 0.045)
+	_apply_melee_hit_to_target(body)
 
 
 func _setup_weapon_art() -> void:
@@ -2561,14 +2608,14 @@ func take_damage(amount: int, unblockable: bool = false) -> void:
 			return
 
 	health = maxi(0, health - mitigated)
-	_end_melee_attack()
-	_cancel_basic_attack()
 	_cancel_skill_animation()
 	health_changed.emit(health, max_health)
 	_spawn_pickup_floating_text("-%d" % mitigated, Color("ff5c72"))
 	_show_damage_effect()
 	queue_redraw()
 	if health == 0:
+		_end_melee_attack()
+		_cancel_basic_attack()
 		_cancel_skill_cast(true)
 		is_alive = false
 		velocity = Vector2.ZERO
@@ -2577,7 +2624,7 @@ func take_damage(amount: int, unblockable: bool = false) -> void:
 		if not _death_signal_pending:
 			player_died.emit()
 	else:
-		if not is_casting_skill():
+		if not is_casting_skill() and _basic_attack_windup_time <= 0.0 and not _melee_window_open:
 			_play_action_animation(&"hurt")
 
 
@@ -2766,15 +2813,34 @@ func _show_healing_effect() -> void:
 
 
 func build_run_record() -> Dictionary:
+	var cdef := ClassSkillCatalog.get_class_def(player_class)
+	var weapon := _current_weapon()
+	var is_ranged := is_ranged_class()
+	var atk_cooldown := get_basic_attack_delay()
+	var atk_windup := maxf(0.03, float(cdef.get("attack_windup", weapon.windup_time)))
+	var atk_recovery := maxf(0.05, float(cdef.get("attack_recovery", 0.12)))
+	var atk_range := float(cdef.get("attack_range", weapon.projectile_range if is_ranged else 120.0))
 	return {
 		"player_class": player_class,
 		"max_health": max_health,
 		"attack_damage": attack_damage,
 		"move_speed": movement_speed,
+		"damage_reduction": damage_reduction,
+		"weapon_damage_multiplier": _sword_damage_multiplier,
 		"sword_damage_multiplier": _sword_damage_multiplier,
 		"crossbow_damage_multiplier": _crossbow_damage_multiplier,
+		"resource_regen_multiplier": _resource_regen_multiplier,
+		"is_ranged": is_ranged,
+		"attack_cooldown": atk_cooldown,
+		"attack_windup": atk_windup,
+		"attack_recovery": atk_recovery,
+		"attack_range": atk_range,
+		"projectile_speed": weapon.projectile_speed,
+		"projectile_range": weapon.projectile_range,
+		"skill_levels": _skill_upgrade_levels.duplicate(true),
 		"skill_upgrades": _skill_upgrade_levels.duplicate(true),
-		"weapon_archetypes": ["warden_crossbow" if is_ranged_class() else "dungeon_edge"],
+		"equipped_skills": equipped_skills.duplicate(),
+		"weapon_archetypes": ["warden_crossbow" if is_ranged else "dungeon_edge"],
 	}
 
 
@@ -2896,7 +2962,12 @@ func _physics_process(delta: float) -> void:
 		return
 
 	var movement := _movement_input()
-	if movement.length_squared() > 0.01 and not is_casting_skill():
+	if (
+		movement.length_squared() > 0.01
+		and not is_casting_skill()
+		and _basic_attack_windup_time <= 0.0
+		and not _melee_window_open
+	):
 		_facing = movement.normalized()
 
 	if Input.is_action_just_pressed("dodge"):
@@ -3322,7 +3393,12 @@ func _play_action_animation(animation: StringName) -> bool:
 	_animated_sprite.visible = not use_directional_animation
 	if use_directional_animation:
 		_directional_sprite.speed_scale = 1.0
-		_play_directional_animation(animation)
+		var directional_animation := StringName("%s_%s" % [animation, _facing_direction])
+		if _directional_sprite.sprite_frames != null and _directional_sprite.sprite_frames.has_animation(directional_animation):
+			_directional_sprite.frame = 0
+			_directional_sprite.play(directional_animation)
+		else:
+			_play_directional_animation(animation)
 	else:
 		_directional_sprite.visible = false
 		_animated_sprite.speed_scale = 1.0

@@ -233,26 +233,101 @@ func _execute_assertions() -> void:
 	_expect(bool(insufficient_state["emitted"]), "Insufficient resource attempt should emit resource_insufficient signal.")
 	_expect(is_equal_approx(float(player._slot_cooldowns[2]), 0.0), "Failed cast due to low resource must not trigger cooldown.")
 
-	# 7. Verify passive regeneration over time
+	# 7. Verify slower base passive regeneration over time & all generated upgrade icon assets
+	for cid_asset in ["swordsman", "marksman", "tank", "mage"]:
+		var rdef_a := ClassSkillCatalog.get_class_resource_def(cid_asset)
+		_expect(
+			float(rdef_a["regen_per_sec"]) > 1.0 and float(rdef_a["regen_per_sec"]) <= 4.0,
+			"Class %s base passive regen (%.1f/s) should be meaningfully slower than before." % [cid_asset, float(rdef_a["regen_per_sec"])]
+		)
+		var icon_path := str(rdef_a.get("upgrade_icon_path", ""))
+		var icon_tex := load(icon_path) as Texture2D
+		_expect(
+			not icon_path.is_empty() and icon_tex != null,
+			"Class %s resource regen upgrade icon should exist and load (%s)." % [cid_asset, icon_path]
+		)
+
 	player._resource_regen_pause_time = 0.0
+	var sw_base_regen := float(ClassSkillCatalog.get_class_resource_def("swordsman")["regen_per_sec"])
 	var res_before_regen := player.get_class_resource()
 	player._physics_process(1.0)
 	_expect(
-		player.get_class_resource() > res_before_regen + 5.0,
-		"Class resource should passively regenerate over time (%.1f -> %.1f)." % [res_before_regen, player.get_class_resource()]
+		is_equal_approx(player.get_class_resource() - res_before_regen, sw_base_regen),
+		"Class resource should passively regenerate at the slower base rate %.1f/s (%.1f -> %.1f)." % [sw_base_regen, res_before_regen, player.get_class_resource()]
 	)
 
-	# 8. Verify basic attacks regenerate resource (melee Swordsman + ranged Marksman)
+	# 7b. Verify Permanent Resource Regen upgrade in PersistentRunManager scales passive & attack regen
+	var upg_mgr := PersistentRunManager.new()
+	root.add_child(upg_mgr)
+	await process_frame
+	upg_mgr.forge_unlocked = true
+	upg_mgr.player_class = "mage"
+	upg_mgr.points = 500
+	var base_stats := upg_mgr.get_player_stats()
+	_expect(
+		is_equal_approx(float(base_stats.get("resource_regen_multiplier", 0.0)), 1.0),
+		"Base resource_regen_multiplier at level 0 should be 1.0."
+	)
+	_expect(
+		upg_mgr.purchase_upgrade("resource_regen") and upg_mgr.purchase_upgrade("mana_regen"),
+		"Purchasing resource_regen (and mana_regen alias) should succeed in PersistentRunManager."
+	)
+	var upg_stats := upg_mgr.get_player_stats()
+	var exp_mult := 1.0 + 2.0 * PersistentRunManager.RESOURCE_REGEN_STEP
+	_expect(
+		is_equal_approx(float(upg_stats.get("resource_regen_multiplier", 0.0)), exp_mult),
+		"Level 2 resource_regen should grant %.2fx regen multiplier (got %.2f)." % [exp_mult, float(upg_stats.get("resource_regen_multiplier", 0.0))]
+	)
+	player.configure(upg_stats, touch_controls)
+	await process_frame
+	var mage_base_regen := float(ClassSkillCatalog.get_class_resource_def("mage")["regen_per_sec"])
+	_expect(
+		is_equal_approx(player.get_resource_regen_per_sec(), mage_base_regen * exp_mult),
+		"Upgraded Mage passive mana regen should scale to %.2f/s (got %.2f/s)." % [mage_base_regen * exp_mult, player.get_resource_regen_per_sec()]
+	)
+	player.class_resource = 10.0
+	player._resource_regen_pause_time = 0.0
+	player._physics_process(1.0)
+	_expect(
+		is_equal_approx(player.get_class_resource(), 10.0 + mage_base_regen * exp_mult),
+		"Upgraded Mage should actually regenerate %.2f Mana over 1.0s (got %.2f)." % [mage_base_regen * exp_mult, player.get_class_resource() - 10.0]
+	)
+	upg_mgr.queue_free()
+	await process_frame
+
+	# 8. Verify basic attacks regenerate resource AND Swordsman melee basic attacks deal damage reliably
+	player.configure({
+		"player_class": "swordsman",
+		"max_health": 100,
+		"attack_damage": 12,
+		"equipped_skills": sw_eq,
+		"skill_levels": sw_lvls,
+	}, touch_controls)
+	await process_frame
+	player.global_position = Vector2(300.0, 300.0)
+	enemy.global_position = Vector2(370.0, 300.0)
+	enemy.max_health = 500
+	enemy.health = 500
 	player.class_resource = 20.0
 	player._basic_attack_cooldown = 0.0
 	player._weapon_cooldowns[&"dungeon_edge"] = 0.0
 	player._resource_regen_pause_time = 1.0  # Freeze passive regen so we isolate basic-attack regen!
 	var res_before_melee := player.get_class_resource()
+	var enemy_hp_before_sw := enemy.health
 	player.request_attack()
+	# Simulate non-fatal hit + facing drift during windup: attack MUST NOT cancel and MUST still deal damage!
+	player.take_damage(5)
+	player._facing = Vector2.LEFT
 	player._physics_process(float(ClassSkillCatalog.get_class_def("swordsman")["attack_windup"]) + 0.02)
 	_expect(
-		player.get_class_resource() > res_before_melee + 8.0,
-		"Melee basic attack should regenerate Stamina immediately (%.1f -> %.1f)." % [res_before_melee, player.get_class_resource()]
+		enemy.health == enemy_hp_before_sw - 12,
+		"Swordsman basic attack must deal 12 damage even after taking a non-fatal hit or facing drift during windup (enemy hp %d -> %d)." % [enemy_hp_before_sw, enemy.health]
+	)
+	var sw_rdef := ClassSkillCatalog.get_class_resource_def("swordsman")
+	var expected_sw_gain := float(sw_rdef["on_basic_attack"]) + float(sw_rdef["on_basic_hit"])
+	_expect(
+		is_equal_approx(player.get_class_resource() - res_before_melee, expected_sw_gain),
+		"Melee basic attack landing should regenerate %.1f Stamina (%.1f -> %.1f)." % [expected_sw_gain, res_before_melee, player.get_class_resource()]
 	)
 
 	# Now test ranged Marksman Ammo Energy regen on basic attack
@@ -269,8 +344,9 @@ func _execute_assertions() -> void:
 	var res_before_ranged := player.get_class_resource()
 	player.request_attack()
 	player._physics_process(float(ClassSkillCatalog.get_class_def("marksman")["attack_windup"]) + 0.02)
+	var mk_rdef := ClassSkillCatalog.get_class_resource_def("marksman")
 	_expect(
-		player.get_class_resource() > res_before_ranged + 6.0,
+		player.get_class_resource() >= res_before_ranged + float(mk_rdef["on_basic_attack"]) - 0.01,
 		"Marksman ranged basic attack should regenerate Ammo Energy (%.1f -> %.1f)." % [res_before_ranged, player.get_class_resource()]
 	)
 
