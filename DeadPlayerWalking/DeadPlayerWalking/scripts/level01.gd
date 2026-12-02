@@ -575,6 +575,12 @@ func _advance_from_exit() -> void:
 	if is_instance_valid(_previous_room):
 		_previous_room.queue_free()
 	_previous_room = _current_room
+	if is_instance_valid(_previous_room):
+		if _previous_room.exit_entered.is_connected(_on_room_exit_entered):
+			_previous_room.exit_entered.disconnect(_on_room_exit_entered)
+		var prev_exit_trigger := _previous_room.get_node_or_null("ExitTrigger") as Area2D
+		if prev_exit_trigger != null:
+			prev_exit_trigger.set_deferred("monitoring", false)
 	_current_room = null
 	_load_current_room()
 	if changes_floor:

@@ -534,29 +534,64 @@ func _execute_assertions() -> void:
 			"Rending Dash aimed at open exit must stay inside Room 1 clear of the exit (local_y=%.1f, room=%d)." % [local_after_skill_dash.y, level.get_current_room_number()]
 		)
 
-		# 9d. In Room 2 (while Room 1 still exists in $Rooms as _previous_room!), Mage Phase Blink MUST stay in Room 2!
+		# 9d. In Room 2 (Floor 1 Mini Boss, while Room 1 still exists in $Rooms as _previous_room!), Mage Phase Blink MUST stay in Room 2!
 		level.set("_previous_room", room1)
 		level.set("_current_room", null)
 		level.set("_room_index", 1)
 		level.call("_load_current_room")
 		await process_frame
 		var room2 := level.get_current_room()
-		_expect(room2 != null and room2 != room1 and level.get_current_room_number() == 2, "Level should now be in Room 2 with Room 1 still present.")
+		var room2_boss := room2.get_node_or_null("Enemies/DungeonBoss") as DungeonBoss
+		_expect(
+			room2 != null and room2 != room1 and level.get_current_room_number() == 2 and room2_boss != null and room2_boss.visible,
+			"Level should now be in Room 2 (Floor 1 Mini Boss) with Room 1 still present."
+		)
 		lvl_player.configure({
 			"player_class": "mage",
 			"equipped_skills": ["mg_phase_blink", "", ""],
 			"skill_levels": {"mg_phase_blink": 1},
 		}, level.get("_touch_controls"))
-		lvl_player.global_position = room2.to_global(Vector2(640.0, 420.0))
-		lvl_player._facing = Vector2.UP
-		_expect(lvl_player.activate_skill(0), "Mage should cast Phase Blink in Room 2.")
+		# Place Mage at Room 2 bottom spawn (640, 610 -> world_y=-110): Room 1's live enemies are within 380px below!
+		# Phase Blink must ignore Room 1's enemies and blink up onto the Floor 1 Mini Boss in Room 2.
+		lvl_player.global_position = room2.to_global(Vector2(640.0, 610.0))
+		lvl_player._facing = Vector2.DOWN
+		var boss_hp_before_blink := room2_boss.health
+		_expect(lvl_player.activate_skill(0), "Mage should cast Phase Blink from Room 2 spawn against Floor 1 Mini Boss.")
 		lvl_player._physics_process(blink_fore + 0.02)
 		var room2_local := room2.to_local(lvl_player.global_position)
 		_expect(
 			room2_local.y >= 90.0 and room2_local.y <= DungeonRoom.ROOM_SIZE.y - 30.0
-			and lvl_player.global_position.y < 0.0,
-			"Mage Phase Blink in Room 2 must stay inside Room 2 instead of warping to Room 1 (world_y=%.1f, room2_local_y=%.1f)." % [lvl_player.global_position.y, room2_local.y]
+			and lvl_player.global_position.y < 0.0
+			and room2_boss.health < boss_hp_before_blink,
+			"Mage Phase Blink in Floor 1 Mini Boss must hit the Mini Boss and stay inside Room 2 instead of warping to Room 1 (world_y=%.1f, room2_local_y=%.1f, boss_hp=%d/%d)." % [lvl_player.global_position.y, room2_local.y, room2_boss.health, boss_hp_before_blink]
 		)
+		lvl_player._physics_process(blink_back + 0.5)
+
+		# 9e. Even with Floor 1 Mini Boss out of range and Mage aiming straight DOWN at Room 1, Phase Blink must stay in Room 2!
+		room2_boss.global_position = room2.to_global(Vector2(640.0, 140.0))
+		lvl_player.global_position = room2.to_global(Vector2(640.0, 610.0))
+		lvl_player._facing = Vector2.DOWN
+		lvl_player._slot_cooldowns[0] = 0.0
+		lvl_player.class_resource = lvl_player.max_class_resource
+		_expect(lvl_player.activate_skill(0), "Mage should cast Phase Blink downward at Room 2 bottom edge.")
+		lvl_player._physics_process(blink_fore + 0.02)
+		var room2_down_local := room2.to_local(lvl_player.global_position)
+		_expect(
+			room2_down_local.y >= 90.0 and room2_down_local.y <= DungeonRoom.ROOM_SIZE.y - 30.0
+			and lvl_player.global_position.y < 0.0,
+			"Downward Mage Phase Blink at Room 2 bottom edge must stay inside Room 2 (world_y=%.1f, room2_local_y=%.1f)." % [lvl_player.global_position.y, room2_down_local.y]
+		)
+		lvl_player._physics_process(blink_back + 0.5)
+
+		# 9f. Verify _get_active_room() fallback never picks Room 1 when player is near Room 2 bottom edge (world_y=-12)
+		level.set("_current_room", null)
+		lvl_player.global_position = Vector2(640.0, -12.0)
+		var fallback_resolved: DungeonRoom = lvl_player.call("_get_active_room") as DungeonRoom
+		_expect(
+			fallback_resolved == room2,
+			"_get_active_room() fallback near Room 2 bottom edge (world_y=-12) must resolve Room 2, not Room 1."
+		)
+		level.set("_current_room", room2)
 
 		level.queue_free()
 		await process_frame

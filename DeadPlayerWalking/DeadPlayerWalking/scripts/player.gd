@@ -758,20 +758,36 @@ func _get_active_room() -> DungeonRoom:
 		return null
 	if parent.has_method("get_current_room"):
 		var current_room := parent.call("get_current_room") as DungeonRoom
-		if is_instance_valid(current_room):
+		if is_instance_valid(current_room) and not current_room.is_queued_for_deletion():
 			return current_room
 	var rooms_container := parent.get_node_or_null("Rooms")
 	if rooms_container != null:
-		var fallback_room: DungeonRoom = null
+		var containing_room: DungeonRoom = null
+		var nearest_room: DungeonRoom = null
+		var nearest_center_dist := INF
 		for child in rooms_container.get_children():
-			if child is DungeonRoom and child.visible:
+			if child is DungeonRoom and child.visible and not child.is_queued_for_deletion():
 				var candidate := child as DungeonRoom
-				fallback_room = candidate
 				var local_p := candidate.to_local(global_position)
-				if local_p.y >= -24.0 and local_p.y <= DungeonRoom.ROOM_SIZE.y + 24.0:
-					return candidate
-		return fallback_room
+				if local_p.y >= 0.0 and local_p.y < DungeonRoom.ROOM_SIZE.y:
+					containing_room = candidate
+				var center_dist := absf(local_p.y - DungeonRoom.ROOM_SIZE.y * 0.5)
+				if center_dist <= nearest_center_dist:
+					nearest_center_dist = center_dist
+					nearest_room = candidate
+		if containing_room != null:
+			return containing_room
+		return nearest_room
 	return null
+
+
+func _is_node_in_active_room(node: Node) -> bool:
+	if not is_instance_valid(node):
+		return false
+	var active_room := _get_active_room()
+	if active_room == null:
+		return true
+	return active_room.is_ancestor_of(node)
 
 
 func _clamp_mobility_position_to_room(world_pos: Vector2, keep_clear_of_exit: bool = true) -> Vector2:
@@ -2109,6 +2125,7 @@ func _is_enemy_in_auto_range(candidate: Variant, maximum_range: float, require_l
 		or not target_node.is_visible_in_tree()
 		or not target_node.is_in_group("enemies")
 		or not target_node.has_method("take_damage")
+		or not _is_node_in_active_room(target_node)
 	):
 		return false
 	var hp: Variant = target_node.get("health")
@@ -2479,6 +2496,7 @@ func _is_ranged_target_valid(candidate: Variant, maximum_range: float) -> bool:
 		or not target_node.is_visible_in_tree()
 		or not target_node.is_in_group("enemies")
 		or not target_node.has_method("take_damage")
+		or not _is_node_in_active_room(target_node)
 		or int(target_node.get("health")) <= 0
 	):
 		return false
